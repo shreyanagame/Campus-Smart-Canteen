@@ -1,0 +1,14 @@
+Date,FoodItem,QuantityPrepared,QuantitySold,LeftoverQuantity,DiscardedQuantity,ConfirmedPreorders,IsHolidayOrEvent,Notes
+2026-10-01,Veg Thali,120,110,10,6,15,false,Regular college working day
+2026-10-01,Masala Dosa,80,80,0,0,10,false,Stockout reached before 11:30 AM
+2026-10-01,Samosa,150,142,8,5,0,false,Normal tea-time sales
+2026-10-02,Veg Thali,70,55,15,10,5,true,National Holiday - Low campus attendance
+2026-10-02,Masala Dosa,40,32,8,4,0,true,Holiday morning service
+2026-10-03,Veg Thali,130,125,5,3,20,false,High afternoon lab student turnout
+2026-10-03,Masala Dosa,85,82,3,2,12,false,Normal morning breakfast
+2026-10-03,Samosa,160,155,5,4,0,false,Evening snacks
+2026-10-04,Veg Thali,125,115,10,7,18,false,Normal college day
+2026-10-04,Masala Dosa,75,70,5,3,8,false,Normal breakfast
+2026-10-05,Veg Thali,140,132,8,5,25,false,Campus seminar day - high sales
+2026-10-05,Masala Dosa,90,88,2,1,15,false,Seminar breakfast attendees
+2026-10-05,Samosa,180,175,5,3,0,false,Afternoon seminar tea break

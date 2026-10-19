@@ -307,11 +307,46 @@ const getDailySummary = async (req, res, next) => {
   }
 };
 
+// @desc    Import historical canteen records from CSV
+// @route   POST /api/daily-records/import-csv
+// @access  Private (Staff, Admin)
+const importCSV = async (req, res, next) => {
+  try {
+    if (!req.file || !req.file.buffer) {
+      return res.status(400).json({
+        success: false,
+        message: 'No CSV file uploaded. Please attach a valid .csv file in the "file" field.'
+      });
+    }
+
+    const { processCanteenCSV } = require('../services/csvImportService');
+    const result = await processCanteenCSV(req.file.buffer, req.user._id);
+
+    const statusCode = result.successfulRows > 0 ? 200 : (result.failedRows > 0 ? 400 : 200);
+
+    return res.status(statusCode).json({
+      success: result.successfulRows > 0,
+      message: `CSV import completed: ${result.successfulRows} row(s) imported successfully, ${result.failedRows} row(s) rejected.`,
+      summary: {
+        totalRows: result.totalRows,
+        successfulRows: result.successfulRows,
+        failedRows: result.failedRows,
+        insertedCount: result.insertedCount
+      },
+      errors: result.errors
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createDailyRecord,
   getAllDailyRecords,
   getDailyRecordById,
   updateDailyRecord,
   deleteDailyRecord,
-  getDailySummary
+  getDailySummary,
+  importCSV
 };
+

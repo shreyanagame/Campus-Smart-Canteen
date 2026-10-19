@@ -6,13 +6,23 @@ const {
   getDailyRecordById,
   updateDailyRecord,
   deleteDailyRecord,
-  getDailySummary
+  getDailySummary,
+  importCSV
 } = require('../controllers/dailyRecordController');
 const { protect, authorizeRoles } = require('../middleware/authMiddleware');
 const { validateDailyRecord } = require('../middleware/validate');
+const { handleCsvUpload } = require('../middleware/uploadMiddleware');
 
 // All daily record routes require authentication
 router.use(protect);
+
+// CSV Data Import (Staff and Admin only)
+router.post(
+  '/import-csv',
+  authorizeRoles('staff', 'admin'),
+  handleCsvUpload,
+  importCSV
+);
 
 // Summary endpoint
 router.get('/summary/daily', authorizeRoles('staff', 'admin'), getDailySummary);
