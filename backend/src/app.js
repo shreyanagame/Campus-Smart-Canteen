@@ -56,15 +56,9 @@ const getHealthStatus = (req, res) => {
 app.get('/health', getHealthStatus);
 app.get('/api/health', getHealthStatus);
 
-// Root route welcoming info
-app.get('/', (req, res) => {
-  res.json({
-    project: 'Campus Smart Canteen & Food Waste Optimization System',
-    version: '1.0.0',
-    documentation: '/api/docs',
-    healthCheck: '/api/health'
-  });
-});
+// API Routes
+app.use('/api/auth', require('./routes/authRoutes'));
+app.use('/api/users', require('./routes/userRoutes'));
 
 // 404 Route Handler
 app.use((req, res, next) => {
