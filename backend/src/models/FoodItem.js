@@ -1,0 +1,55 @@
+const mongoose = require('mongoose');
+
+const foodItemSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: [true, 'Please provide food item name'],
+      trim: true,
+      minlength: [2, 'Food item name must be at least 2 characters'],
+      maxlength: [100, 'Food item name cannot exceed 100 characters']
+    },
+    category: {
+      type: String,
+      required: [true, 'Please specify a category'],
+      enum: {
+        values: ['Breakfast', 'Lunch', 'Snacks', 'Beverages', 'Dessert', 'Other'],
+        message: '{VALUE} is not a valid category'
+      },
+      default: 'Lunch'
+    },
+    price: {
+      type: Number,
+      required: [true, 'Please provide price'],
+      min: [0, 'Price cannot be negative']
+    },
+    description: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    isAvailable: {
+      type: Boolean,
+      default: true
+    },
+    portionUnit: {
+      type: String,
+      trim: true,
+      default: 'plate'
+    },
+    createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User'
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+// Case-insensitive index for item name
+foodItemSchema.index({ name: 1 });
+
+const FoodItem = mongoose.model('FoodItem', foodItemSchema);
+
+module.exports = FoodItem;

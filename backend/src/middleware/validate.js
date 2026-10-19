@@ -62,8 +62,98 @@ const validateLogin = [
   handleValidationErrors
 ];
 
+const validateFoodItem = [
+  body('name')
+    .trim()
+    .notEmpty()
+    .withMessage('Food item name is required')
+    .isLength({ min: 2, max: 100 })
+    .withMessage('Food item name must be between 2 and 100 characters'),
+  body('category')
+    .optional()
+    .isIn(['Breakfast', 'Lunch', 'Snacks', 'Beverages', 'Dessert', 'Other'])
+    .withMessage('Category must be one of: Breakfast, Lunch, Snacks, Beverages, Dessert, Other'),
+  body('price')
+    .notEmpty()
+    .withMessage('Price is required')
+    .isFloat({ min: 0 })
+    .withMessage('Price must be a non-negative number'),
+  body('isAvailable')
+    .optional()
+    .isBoolean()
+    .withMessage('isAvailable must be a boolean value'),
+  body('description')
+    .optional()
+    .trim(),
+  body('portionUnit')
+    .optional()
+    .trim(),
+  handleValidationErrors
+];
+
+const validateDailyRecord = [
+  body('date')
+    .notEmpty()
+    .withMessage('Date is required')
+    .isISO8601()
+    .withMessage('Date must be in valid ISO format (e.g. YYYY-MM-DD)'),
+  body('foodItem')
+    .notEmpty()
+    .withMessage('Food item ID is required')
+    .isMongoId()
+    .withMessage('Invalid food item ID format'),
+  body('quantityPrepared')
+    .notEmpty()
+    .withMessage('Quantity prepared is required')
+    .isInt({ min: 0 })
+    .withMessage('Quantity prepared must be a non-negative integer'),
+  body('quantitySold')
+    .notEmpty()
+    .withMessage('Quantity sold is required')
+    .isInt({ min: 0 })
+    .withMessage('Quantity sold must be a non-negative integer')
+    .custom((value, { req }) => {
+      const prepared = parseInt(req.body.quantityPrepared, 10);
+      const sold = parseInt(value, 10);
+      if (!isNaN(prepared) && !isNaN(sold) && sold > prepared) {
+        throw new Error('Quantity sold cannot exceed quantity prepared');
+      }
+      return true;
+    }),
+  body('discardedQuantity')
+    .optional()
+    .isInt({ min: 0 })
+    .withMessage('Discarded quantity must be a non-negative integer')
+    .custom((value, { req }) => {
+      const prepared = parseInt(req.body.quantityPrepared, 10);
+      const sold = parseInt(req.body.quantitySold, 10);
+      const discarded = parseInt(value, 10);
+      if (!isNaN(prepared) && !isNaN(sold) && !isNaN(discarded)) {
+        const leftovers = prepared - sold;
+        if (discarded > leftovers) {
+          throw new Error('Discarded quantity cannot exceed leftover quantity');
+        }
+      }
+      return true;
+    }),
+  body('confirmedPreorders')
+    .optional()
+    .isInt({ min: 0 })
+    .withMessage('Confirmed preorders must be a non-negative integer'),
+  body('isHolidayOrEvent')
+    .optional()
+    .isBoolean()
+    .withMessage('isHolidayOrEvent must be boolean'),
+  body('notes')
+    .optional()
+    .trim(),
+  handleValidationErrors
+];
+
 module.exports = {
   validateRegister,
   validateLogin,
+  validateFoodItem,
+  validateDailyRecord,
   handleValidationErrors
 };
