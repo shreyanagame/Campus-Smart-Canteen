@@ -166,13 +166,21 @@ describe('Food Waste Analytics Module', () => {
 
       // Leftover % = (30 / 250) * 100 = 12.00%
       expect(summary.leftoverPercentage).toBe(12.0);
+      expect(summary.leftoverRate).toBe(12.0);
       // Waste % = (20 / 250) * 100 = 8.00%
       expect(summary.wastePercentage).toBe(8.0);
+      expect(summary.actualDiscardedWasteRate).toBe(8.0);
+
+      // Reconciliation fields
+      expect(summary.totalRetained).toBe(0);
+      expect(summary.totalUnresolved).toBe(10); // 30 leftovers - 20 discarded = 10 unresolved
 
       // Revenue: (80*80) + (50*50) + (90*80) = 6400 + 2500 + 7200 = 16100
       expect(summary.totalRevenue).toBe(16100);
       // Waste cost: (12*80) + (0*50) + (8*80) = 960 + 0 + 640 = 1600
       expect(summary.estimatedWasteCost).toBe(1600);
+      expect(summary.estimatedDiscardedWasteCost).toBe(1600);
+      expect(summary.hasValidMenuPriceData).toBe(true);
     });
 
     test('TC-ANL-04: Zero-preparation period safely returns 0% without division by zero', async () => {

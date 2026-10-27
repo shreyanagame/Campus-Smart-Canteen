@@ -54,11 +54,11 @@ function App() {
                 }
               />
 
-              {/* Administrator Portal */}
+              {/* Administrator & Kitchen Reduction Portal */}
               <Route
                 path="/admin"
                 element={
-                  <ProtectedRoute allowedRoles={['admin']}>
+                  <ProtectedRoute allowedRoles={['admin', 'staff']}>
                     <AdminDashboard />
                   </ProtectedRoute>
                 }

@@ -73,14 +73,14 @@ const Navbar = () => {
               </NavLink>
             )}
 
-            {/* Administrator Hub */}
-            {isAdmin && (
+            {/* Administrator Hub & Staff Reduction Portal */}
+            {isStaff && (
               <NavLink
                 to="/admin"
                 className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
               >
                 <ShieldCheck size={16} />
-                <span>Admin Analytics</span>
+                <span>{isAdmin ? 'Admin Analytics' : 'Reduction Tracker'}</span>
               </NavLink>
             )}
           </div>

@@ -156,6 +156,38 @@ const validateDailyRecord = [
       }
       return true;
     }),
+  body('retainedQuantity')
+    .optional()
+    .isInt({ min: 0 })
+    .withMessage('Retained quantity must be a non-negative integer'),
+  body().custom((body) => {
+    const prepared = parseInt(body.quantityPrepared, 10);
+    const sold = parseInt(body.quantitySold, 10);
+    const leftover = parseInt(body.leftoverQuantity, 10);
+    const discarded = parseInt(body.discardedQuantity, 10) || 0;
+    const retained = parseInt(body.retainedQuantity, 10) || 0;
+    const effectiveLeftovers = !isNaN(leftover)
+      ? leftover
+      : !isNaN(prepared) && !isNaN(sold)
+      ? prepared - sold
+      : Infinity;
+
+    if (discarded + retained > effectiveLeftovers) {
+      throw new Error('Discarded and retained portions combined cannot exceed total leftover portions');
+    }
+    return true;
+  }),
+  body('servingPeriod')
+    .optional()
+    .isIn(['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'All-Day'])
+    .withMessage('Serving period must be one of: Breakfast, Lunch, Snacks, Dinner, All-Day'),
+  body('status')
+    .optional()
+    .isIn(['draft', 'finalized'])
+    .withMessage('Status must be either draft or finalized'),
+  body('disposalReason')
+    .optional()
+    .trim(),
   body('confirmedPreorders')
     .optional()
     .isInt({ min: 0 })
@@ -192,11 +224,49 @@ const validateCreateOrder = [
   handleValidationErrors
 ];
 
+const validateWasteAction = [
+  body('foodItem')
+    .notEmpty()
+    .withMessage('Target food item is required')
+    .isMongoId()
+    .withMessage('Invalid food item ID format'),
+  body('actionTitle')
+    .trim()
+    .notEmpty()
+    .withMessage('Action title is required')
+    .isLength({ min: 3, max: 160 })
+    .withMessage('Action title must be between 3 and 160 characters'),
+  body('actionType')
+    .optional()
+    .isIn([
+      'Reduce Preparation',
+      'Adjust Batch Timing',
+      'Portion Size Review',
+      'Improve Storage & Reuse',
+      'Other'
+    ])
+    .withMessage('Invalid action type'),
+  body('targetServingPeriod')
+    .optional()
+    .isIn(['All-Day', 'Breakfast', 'Lunch', 'Snacks', 'Dinner'])
+    .withMessage('Invalid serving period'),
+  body('status')
+    .optional()
+    .isIn(['Pending', 'In Progress', 'Completed'])
+    .withMessage('Status must be Pending, In Progress, or Completed'),
+  body('targetReductionPercentage')
+    .optional()
+    .isInt({ min: 1, max: 100 })
+    .withMessage('Target reduction percentage must be between 1 and 100'),
+  handleValidationErrors
+];
+
 module.exports = {
   validateRegister,
   validateLogin,
   validateFoodItem,
   validateDailyRecord,
   validateCreateOrder,
+  validateWasteAction,
   handleValidationErrors
 };

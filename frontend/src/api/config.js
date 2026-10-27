@@ -26,6 +26,11 @@ export const API_ENDPOINTS = {
   ANALYTICS_ITEM_WISE: `${API_BASE_URL}/api/analytics/item-wise`,
   ANALYTICS_TRENDS: `${API_BASE_URL}/api/analytics/trends`,
   ANALYTICS_MOST_WASTED: `${API_BASE_URL}/api/analytics/most-wasted`,
+  ANALYTICS_WEEKLY_SCORECARD: `${API_BASE_URL}/api/analytics/weekly-scorecard`,
+  ANALYTICS_ITEM_ACCOUNTABILITY: `${API_BASE_URL}/api/analytics/item-accountability`,
+
+  // Waste Reduction Actions & Accountability
+  WASTE_ACTIONS: `${API_BASE_URL}/api/waste-actions`,
 
   // Forecasts & Recommendations
   FORECASTS: `${API_BASE_URL}/api/forecasts`,

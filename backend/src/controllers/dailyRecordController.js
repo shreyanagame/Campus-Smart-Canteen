@@ -17,10 +17,14 @@ const createDailyRecord = async (req, res, next) => {
     const {
       date,
       foodItem,
+      servingPeriod = 'Lunch',
       quantityPrepared,
       quantitySold,
       leftoverQuantity,
       discardedQuantity = 0,
+      retainedQuantity = 0,
+      disposalReason = '',
+      status,
       confirmedPreorders = 0,
       isHolidayOrEvent = false,
       notes = ''
@@ -37,16 +41,17 @@ const createDailyRecord = async (req, res, next) => {
 
     const normalizedDate = normalizeDate(date);
 
-    // Prevent duplicate daily record for the same food item on the same date
+    // Prevent duplicate daily record for the same food item on the same date and serving period
     const existing = await DailyRecord.findOne({
       date: normalizedDate,
-      foodItem
+      foodItem,
+      servingPeriod
     });
 
     if (existing) {
       return res.status(400).json({
         success: false,
-        message: `A daily record already exists for "${item.name}" on ${normalizedDate.toISOString().split('T')[0]}. Please update the existing record instead of creating a duplicate.`
+        message: `A daily record already exists for "${item.name}" on ${normalizedDate.toISOString().split('T')[0]} (${servingPeriod}). Please update the existing record instead of creating a duplicate.`
       });
     }
 
@@ -105,7 +110,7 @@ const createDailyRecord = async (req, res, next) => {
     }
 
     const discarded = parseInt(discardedQuantity, 10) || 0;
-    if (discarded < 0) {
+    if (isNaN(discarded) || discarded < 0) {
       return res.status(400).json({
         success: false,
         message: 'Discarded quantity cannot be negative'
@@ -119,22 +124,55 @@ const createDailyRecord = async (req, res, next) => {
       });
     }
 
+    const retained = parseInt(retainedQuantity, 10) || 0;
+    if (isNaN(retained) || retained < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Retained/reused quantity cannot be negative'
+      });
+    }
+
+    if (retained > leftovers) {
+      return res.status(400).json({
+        success: false,
+        message: 'Retained quantity cannot exceed leftover quantity'
+      });
+    }
+
+    if (discarded + retained > leftovers) {
+      return res.status(400).json({
+        success: false,
+        message: 'Discarded and retained portions combined cannot exceed total leftover portions'
+      });
+    }
+
+    const unresolved = Math.max(0, leftovers - (discarded + retained));
+    const effectiveStatus = status || 'draft';
+
     let preorders = parseInt(confirmedPreorders, 10);
     if (isNaN(preorders) || preorders === 0) {
       preorders = await Order.getActivePreordersCount(foodItem, normalizedDate);
     }
 
     const wastePercentage = prep > 0 ? Number(((leftovers / prep) * 100).toFixed(2)) : 0;
-    const suggestion = DailyRecord.getWasteSuggestion(wastePercentage);
+    const leftoverRate = prep > 0 ? Number(((leftovers / prep) * 100).toFixed(2)) : 0;
+    const discardedWastePercentage = prep > 0 ? Number(((discarded / prep) * 100).toFixed(2)) : 0;
 
     const record = await DailyRecord.create({
       date: normalizedDate,
       foodItem,
+      servingPeriod,
+      status: effectiveStatus,
       quantityPrepared: prep,
       quantitySold: sold,
       leftoverQuantity: leftovers,
-      wastePercentage,
       discardedQuantity: discarded,
+      retainedQuantity: retained,
+      unresolvedQuantity: unresolved,
+      disposalReason: disposalReason || '',
+      wastePercentage,
+      discardedWastePercentage,
+      leftoverRate,
       confirmedPreorders: preorders,
       isStockout: prep > 0 && sold >= prep,
       isHolidayOrEvent: Boolean(isHolidayOrEvent),
@@ -149,7 +187,7 @@ const createDailyRecord = async (req, res, next) => {
     return res.status(201).json({
       success: true,
       message: 'Daily canteen record created successfully',
-      suggestion,
+      suggestion: populatedRecord.suggestion,
       data: populatedRecord
     });
   } catch (error) {
@@ -157,7 +195,7 @@ const createDailyRecord = async (req, res, next) => {
     if (error.code === 11000) {
       return res.status(400).json({
         success: false,
-        message: 'Duplicate record: A record already exists for this food item on this date'
+        message: 'Duplicate record: A record already exists for this food item on this date and serving period'
       });
     }
     next(error);
@@ -239,10 +277,14 @@ const updateDailyRecord = async (req, res, next) => {
     }
 
     const {
+      servingPeriod,
       quantityPrepared,
       quantitySold,
       leftoverQuantity,
       discardedQuantity,
+      retainedQuantity,
+      disposalReason,
+      status,
       confirmedPreorders,
       isHolidayOrEvent,
       notes
@@ -266,6 +308,27 @@ const updateDailyRecord = async (req, res, next) => {
       leftovers = record.leftoverQuantity;
     }
 
+    if (isNaN(prep) || prep < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Prepared quantity must be a non-negative integer'
+      });
+    }
+
+    if (isNaN(sold) || sold < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Quantity sold cannot be negative'
+      });
+    }
+
+    if (isNaN(leftovers) || leftovers < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Leftover quantity cannot be negative'
+      });
+    }
+
     if (sold > prep) {
       return res.status(400).json({
         success: false,
@@ -282,6 +345,13 @@ const updateDailyRecord = async (req, res, next) => {
 
     const discarded = discardedQuantity !== undefined ? parseInt(discardedQuantity, 10) : record.discardedQuantity;
 
+    if (isNaN(discarded) || discarded < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Discarded quantity cannot be negative'
+      });
+    }
+
     if (discarded > leftovers) {
       return res.status(400).json({
         success: false,
@@ -289,13 +359,48 @@ const updateDailyRecord = async (req, res, next) => {
       });
     }
 
-    const wastePercentage = prep > 0 ? Number(((leftovers / prep) * 100).toFixed(2)) : 0;
+    const retained = retainedQuantity !== undefined ? parseInt(retainedQuantity, 10) : (record.retainedQuantity || 0);
 
+    if (isNaN(retained) || retained < 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Retained/reused quantity cannot be negative'
+      });
+    }
+
+    if (retained > leftovers) {
+      return res.status(400).json({
+        success: false,
+        message: 'Retained quantity cannot exceed leftover quantity'
+      });
+    }
+
+    if (discarded + retained > leftovers) {
+      return res.status(400).json({
+        success: false,
+        message: 'Discarded and retained portions combined cannot exceed total leftover portions'
+      });
+    }
+
+    const unresolved = Math.max(0, leftovers - (discarded + retained));
+    const effectiveStatus = status || (unresolved === 0 ? 'finalized' : (record.status || 'draft'));
+
+    const wastePercentage = prep > 0 ? Number(((leftovers / prep) * 100).toFixed(2)) : 0;
+    const leftoverRate = prep > 0 ? Number(((leftovers / prep) * 100).toFixed(2)) : 0;
+    const discardedWastePercentage = prep > 0 ? Number(((discarded / prep) * 100).toFixed(2)) : 0;
+
+    if (servingPeriod) record.servingPeriod = servingPeriod;
+    record.status = effectiveStatus;
     record.quantityPrepared = prep;
     record.quantitySold = sold;
     record.leftoverQuantity = leftovers;
-    record.wastePercentage = wastePercentage;
     record.discardedQuantity = discarded;
+    record.retainedQuantity = retained;
+    record.unresolvedQuantity = unresolved;
+    if (disposalReason !== undefined) record.disposalReason = disposalReason;
+    record.wastePercentage = wastePercentage;
+    record.discardedWastePercentage = discardedWastePercentage;
+    record.leftoverRate = leftoverRate;
     if (confirmedPreorders !== undefined) record.confirmedPreorders = parseInt(confirmedPreorders, 10);
     if (isHolidayOrEvent !== undefined) record.isHolidayOrEvent = Boolean(isHolidayOrEvent);
     if (notes !== undefined) record.notes = notes;
@@ -310,7 +415,7 @@ const updateDailyRecord = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message: 'Daily record updated successfully',
-      suggestion: DailyRecord.getWasteSuggestion(wastePercentage),
+      suggestion: updated.suggestion,
       data: updated
     });
   } catch (error) {
@@ -320,7 +425,7 @@ const updateDailyRecord = async (req, res, next) => {
 
 // @desc    Delete a daily record
 // @route   DELETE /api/daily-records/:id
-// @access  Private (Admin only)
+// @access  Private (Staff, Admin)
 const deleteDailyRecord = async (req, res, next) => {
   try {
     const record = await DailyRecord.findById(req.params.id);
@@ -357,16 +462,28 @@ const getDailySummary = async (req, res, next) => {
     let totalSold = 0;
     let totalLeftovers = 0;
     let totalDiscarded = 0;
+    let totalRetained = 0;
+    let totalUnresolved = 0;
     let totalRevenue = 0;
+    let estimatedDiscardedWasteCost = 0;
+    let estimatedLeftoverCost = 0;
+    let draftCount = 0;
+    let finalizedCount = 0;
 
     records.forEach((r) => {
-      totalPrepared += r.quantityPrepared;
-      totalSold += r.quantitySold;
-      totalLeftovers += r.leftoverQuantity;
-      totalDiscarded += r.discardedQuantity;
-      if (r.foodItem && r.foodItem.price) {
-        totalRevenue += r.quantitySold * r.foodItem.price;
-      }
+      totalPrepared += r.quantityPrepared || 0;
+      totalSold += r.quantitySold || 0;
+      totalLeftovers += r.leftoverQuantity || 0;
+      totalDiscarded += r.discardedQuantity || 0;
+      totalRetained += r.retainedQuantity || 0;
+      totalUnresolved += r.unresolvedQuantity !== undefined ? r.unresolvedQuantity : Math.max(0, (r.leftoverQuantity || 0) - ((r.discardedQuantity || 0) + (r.retainedQuantity || 0)));
+      if (r.status === 'finalized') finalizedCount++;
+      else draftCount++;
+
+      const price = (r.foodItem && r.foodItem.price) ? r.foodItem.price : 0;
+      totalRevenue += (r.quantitySold || 0) * price;
+      estimatedDiscardedWasteCost += (r.discardedQuantity || 0) * price;
+      estimatedLeftoverCost += (r.leftoverQuantity || 0) * price;
     });
 
     const leftoverPercentage = totalPrepared > 0 ? ((totalLeftovers / totalPrepared) * 100).toFixed(2) : 0;
@@ -385,11 +502,18 @@ const getDailySummary = async (req, res, next) => {
         totalSold,
         totalLeftovers,
         totalDiscarded,
-        totalRevenue,
+        totalRetained,
+        totalUnresolved,
+        totalRevenue: Math.round(totalRevenue * 100) / 100,
+        estimatedDiscardedWasteCost: Math.round(estimatedDiscardedWasteCost * 100) / 100,
+        estimatedLeftoverCost: Math.round(estimatedLeftoverCost * 100) / 100,
         wastePercentage,
         suggestion,
         leftoverPercentage: parseFloat(leftoverPercentage),
-        discardedPercentage: parseFloat(discardedPercentage)
+        discardedPercentage: parseFloat(discardedPercentage),
+        discardedWastePercentage: parseFloat(discardedPercentage),
+        draftCount,
+        finalizedCount
       },
       activePreorders,
       records

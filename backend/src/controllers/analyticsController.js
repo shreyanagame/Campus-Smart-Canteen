@@ -39,29 +39,45 @@ const getOverview = async (req, res, next) => {
     let totalSold = 0;
     let totalLeftovers = 0;
     let totalDiscarded = 0;
+    let totalRetained = 0;
+    let totalUnresolved = 0;
     let totalRevenue = 0;
     let estimatedWasteCost = 0;
     let estimatedLeftoverCost = 0;
     let stockoutCount = 0;
     let daysWithDiscardedLogged = 0;
+    let draftRecordsCount = 0;
+    let finalizedRecordsCount = 0;
+    let validPriceItemCount = 0;
 
     records.forEach((r) => {
-      totalPrepared += r.quantityPrepared;
-      totalSold += r.quantitySold;
-      totalLeftovers += r.leftoverQuantity;
-      totalDiscarded += r.discardedQuantity;
+      totalPrepared += r.quantityPrepared || 0;
+      totalSold += r.quantitySold || 0;
+      totalLeftovers += r.leftoverQuantity || 0;
+      totalDiscarded += r.discardedQuantity || 0;
+      totalRetained += r.retainedQuantity || 0;
+      const unres = r.unresolvedQuantity !== undefined
+        ? r.unresolvedQuantity
+        : Math.max(0, (r.leftoverQuantity || 0) - ((r.discardedQuantity || 0) + (r.retainedQuantity || 0)));
+      totalUnresolved += unres;
+
+      if (r.status === 'finalized') finalizedRecordsCount++;
+      else draftRecordsCount++;
+
       if (r.isStockout) stockoutCount++;
       if (r.discardedQuantity > 0) daysWithDiscardedLogged++;
 
-      const price = r.foodItem && r.foodItem.price ? r.foodItem.price : 0;
-      totalRevenue += r.quantitySold * price;
-      estimatedWasteCost += r.discardedQuantity * price;
-      estimatedLeftoverCost += r.leftoverQuantity * price;
+      const price = r.foodItem && typeof r.foodItem.price === 'number' ? r.foodItem.price : 0;
+      if (price > 0) validPriceItemCount++;
+      totalRevenue += (r.quantitySold || 0) * price;
+      estimatedWasteCost += (r.discardedQuantity || 0) * price;
+      estimatedLeftoverCost += (r.leftoverQuantity || 0) * price;
     });
 
     // Calculate safe percentages (handle zero preparation safely without division by zero)
     const leftoverPercentage = totalPrepared > 0 ? ((totalLeftovers / totalPrepared) * 100).toFixed(2) : '0.00';
     const wastePercentage = totalPrepared > 0 ? ((totalDiscarded / totalPrepared) * 100).toFixed(2) : '0.00';
+    const hasValidMenuPriceData = validPriceItemCount > 0;
 
     // Data quality and completeness check:
     // If leftovers exist but totalDiscarded is 0 across all records, actual discarded data might be unrecorded
@@ -82,16 +98,26 @@ const getOverview = async (req, res, next) => {
         totalSold,
         totalLeftovers,
         totalDiscarded,
+        totalRetained,
+        totalUnresolved,
         totalRevenue: Math.round(totalRevenue * 100) / 100,
         estimatedWasteCost: Math.round(estimatedWasteCost * 100) / 100,
+        estimatedDiscardedWasteCost: Math.round(estimatedWasteCost * 100) / 100,
         estimatedLeftoverCost: Math.round(estimatedLeftoverCost * 100) / 100,
         leftoverPercentage: parseFloat(leftoverPercentage),
+        leftoverRate: parseFloat(leftoverPercentage),
         wastePercentage: parseFloat(wastePercentage),
-        stockoutCount
+        discardedWastePercentage: parseFloat(wastePercentage),
+        actualDiscardedWasteRate: parseFloat(wastePercentage),
+        stockoutCount,
+        draftRecordsCount,
+        finalizedRecordsCount,
+        hasValidMenuPriceData
       },
       dataQuality: {
         isActualWasteDataComplete,
         daysWithDiscardedLogged,
+        totalUnresolved,
         note: dataQualityNote
       }
     });
@@ -129,16 +155,23 @@ const getItemWiseAnalytics = async (req, res, next) => {
           totalSold: 0,
           totalLeftovers: 0,
           totalDiscarded: 0,
+          totalRetained: 0,
+          totalUnresolved: 0,
           stockoutCount: 0,
           daysRecorded: 0
         });
       }
 
       const agg = itemAggregates.get(itemId);
-      agg.totalPrepared += r.quantityPrepared;
-      agg.totalSold += r.quantitySold;
-      agg.totalLeftovers += r.leftoverQuantity;
-      agg.totalDiscarded += r.discardedQuantity;
+      agg.totalPrepared += r.quantityPrepared || 0;
+      agg.totalSold += r.quantitySold || 0;
+      agg.totalLeftovers += r.leftoverQuantity || 0;
+      agg.totalDiscarded += r.discardedQuantity || 0;
+      agg.totalRetained += r.retainedQuantity || 0;
+      const unres = r.unresolvedQuantity !== undefined
+        ? r.unresolvedQuantity
+        : Math.max(0, (r.leftoverQuantity || 0) - ((r.discardedQuantity || 0) + (r.retainedQuantity || 0)));
+      agg.totalUnresolved += unres;
       if (r.isStockout) agg.stockoutCount++;
       agg.daysRecorded++;
     });
@@ -147,12 +180,18 @@ const getItemWiseAnalytics = async (req, res, next) => {
       const leftoverPct = item.totalPrepared > 0 ? ((item.totalLeftovers / item.totalPrepared) * 100).toFixed(2) : '0.00';
       const wastePct = item.totalPrepared > 0 ? ((item.totalDiscarded / item.totalPrepared) * 100).toFixed(2) : '0.00';
       const wasteCost = item.totalDiscarded * (item.foodItem.price || 0);
+      const leftoverCost = item.totalLeftovers * (item.foodItem.price || 0);
 
       return {
         ...item,
         leftoverPercentage: parseFloat(leftoverPct),
+        leftoverRate: parseFloat(leftoverPct),
         wastePercentage: parseFloat(wastePct),
-        estimatedWasteCost: Math.round(wasteCost * 100) / 100
+        discardedWastePercentage: parseFloat(wastePct),
+        actualDiscardedWasteRate: parseFloat(wastePct),
+        estimatedWasteCost: Math.round(wasteCost * 100) / 100,
+        estimatedDiscardedWasteCost: Math.round(wasteCost * 100) / 100,
+        estimatedLeftoverCost: Math.round(leftoverCost * 100) / 100
       };
     });
 
@@ -212,15 +251,22 @@ const getTrends = async (req, res, next) => {
           totalSold: 0,
           totalLeftovers: 0,
           totalDiscarded: 0,
+          totalRetained: 0,
+          totalUnresolved: 0,
           recordsCount: 0
         });
       }
 
       const point = timelineMap.get(key);
-      point.totalPrepared += r.quantityPrepared;
-      point.totalSold += r.quantitySold;
-      point.totalLeftovers += r.leftoverQuantity;
-      point.totalDiscarded += r.discardedQuantity;
+      point.totalPrepared += r.quantityPrepared || 0;
+      point.totalSold += r.quantitySold || 0;
+      point.totalLeftovers += r.leftoverQuantity || 0;
+      point.totalDiscarded += r.discardedQuantity || 0;
+      point.totalRetained += r.retainedQuantity || 0;
+      const unres = r.unresolvedQuantity !== undefined
+        ? r.unresolvedQuantity
+        : Math.max(0, (r.leftoverQuantity || 0) - ((r.discardedQuantity || 0) + (r.retainedQuantity || 0)));
+      point.totalUnresolved += unres;
       point.recordsCount++;
     });
 
@@ -234,9 +280,14 @@ const getTrends = async (req, res, next) => {
         totalSold: p.totalSold,
         totalLeftovers: p.totalLeftovers,
         totalDiscarded: p.totalDiscarded,
+        totalRetained: p.totalRetained,
+        totalUnresolved: p.totalUnresolved,
         recordsCount: p.recordsCount,
         leftoverPercentage: parseFloat(leftoverPct),
-        wastePercentage: parseFloat(wastePct)
+        leftoverRate: parseFloat(leftoverPct),
+        wastePercentage: parseFloat(wastePct),
+        discardedWastePercentage: parseFloat(wastePct),
+        actualDiscardedWasteRate: parseFloat(wastePct)
       };
     });
 
@@ -279,15 +330,22 @@ const getMostWastedItems = async (req, res, next) => {
           totalSold: 0,
           totalLeftovers: 0,
           totalDiscarded: 0,
+          totalRetained: 0,
+          totalUnresolved: 0,
           daysRecorded: 0
         });
       }
 
       const item = itemMap.get(itemId);
-      item.totalPrepared += r.quantityPrepared;
-      item.totalSold += r.quantitySold;
-      item.totalLeftovers += r.leftoverQuantity;
-      item.totalDiscarded += r.discardedQuantity;
+      item.totalPrepared += r.quantityPrepared || 0;
+      item.totalSold += r.quantitySold || 0;
+      item.totalLeftovers += r.leftoverQuantity || 0;
+      item.totalDiscarded += r.discardedQuantity || 0;
+      item.totalRetained += r.retainedQuantity || 0;
+      const unres = r.unresolvedQuantity !== undefined
+        ? r.unresolvedQuantity
+        : Math.max(0, (r.leftoverQuantity || 0) - ((r.discardedQuantity || 0) + (r.retainedQuantity || 0)));
+      item.totalUnresolved += unres;
       item.daysRecorded++;
     });
 
@@ -332,9 +390,338 @@ const getMostWastedItems = async (req, res, next) => {
   }
 };
 
+// @desc    Get Weekly Waste Reduction Scorecard (consecutive non-overlapping 7-day comparison)
+// @route   GET /api/analytics/weekly-scorecard
+// @access  Private (Staff, Admin)
+const getWeeklyScorecard = async (req, res, next) => {
+  try {
+    const { referenceDate, foodItem } = req.query;
+
+    // Use reference date if provided (e.g. '2026-10-27'), otherwise now
+    const baseDate = referenceDate ? new Date(referenceDate) : new Date();
+    baseDate.setUTCHours(0, 0, 0, 0);
+
+    // Current 7-day period: [baseDate - 6 days, baseDate] inclusive (7 full calendar days)
+    const currentEnd = new Date(baseDate);
+    currentEnd.setUTCHours(23, 59, 59, 999);
+    const currentStart = new Date(baseDate);
+    currentStart.setUTCDate(currentStart.getUTCDate() - 6);
+    currentStart.setUTCHours(0, 0, 0, 0);
+
+    // Previous 7-day period: [baseDate - 13 days, baseDate - 7 days] inclusive (7 full calendar days, non-overlapping)
+    const previousEnd = new Date(baseDate);
+    previousEnd.setUTCDate(previousEnd.getUTCDate() - 7);
+    previousEnd.setUTCHours(23, 59, 59, 999);
+    const previousStart = new Date(baseDate);
+    previousStart.setUTCDate(previousStart.getUTCDate() - 13);
+    previousStart.setUTCHours(0, 0, 0, 0);
+
+    const baseFilter = {};
+    if (foodItem && mongoose.Types.ObjectId.isValid(foodItem)) {
+      baseFilter.foodItem = new mongoose.Types.ObjectId(foodItem);
+    }
+
+    const [currentRecords, previousRecords] = await Promise.all([
+      DailyRecord.find({
+        ...baseFilter,
+        date: { $gte: currentStart, $lte: currentEnd }
+      }).populate('foodItem'),
+      DailyRecord.find({
+        ...baseFilter,
+        date: { $gte: previousStart, $lte: previousEnd }
+      }).populate('foodItem')
+    ]);
+
+    const aggregatePeriod = (records, start, end) => {
+      let totalPrepared = 0;
+      let totalSold = 0;
+      let totalLeftovers = 0;
+      let totalDiscarded = 0;
+      let totalRetained = 0;
+      let totalUnresolved = 0;
+
+      records.forEach((r) => {
+        totalPrepared += r.quantityPrepared || 0;
+        totalSold += r.quantitySold || 0;
+        totalLeftovers += r.leftoverQuantity || 0;
+        totalDiscarded += r.discardedQuantity || 0;
+        totalRetained += r.retainedQuantity || 0;
+        const unres = r.unresolvedQuantity !== undefined
+          ? r.unresolvedQuantity
+          : Math.max(0, (r.leftoverQuantity || 0) - ((r.discardedQuantity || 0) + (r.retainedQuantity || 0)));
+        totalUnresolved += unres;
+      });
+
+      const discardedWasteRate = totalPrepared > 0
+        ? Number(((totalDiscarded / totalPrepared) * 100).toFixed(1))
+        : 0;
+      const leftoverRate = totalPrepared > 0
+        ? Number(((totalLeftovers / totalPrepared) * 100).toFixed(1))
+        : 0;
+
+      const formatD = (d) => d.toISOString().split('T')[0];
+
+      return {
+        startDate: formatD(start),
+        endDate: formatD(end),
+        periodLabel: `${formatD(start)} → ${formatD(end)}`,
+        recordCount: records.length,
+        totalPrepared,
+        totalSold,
+        totalLeftovers,
+        totalDiscarded,
+        totalRetained,
+        totalUnresolved,
+        discardedWasteRate,
+        leftoverRate
+      };
+    };
+
+    const currentWeek = aggregatePeriod(currentRecords, currentStart, currentEnd);
+    const previousWeek = aggregatePeriod(previousRecords, previousStart, previousEnd);
+
+    // Strict comparability and safe reduction calculation
+    let isComparable = true;
+    let status = 'unchanged';
+    let reductionPercentage = null;
+    let message = '';
+
+    if (currentWeek.recordCount === 0 && previousWeek.recordCount === 0) {
+      isComparable = false;
+      status = 'insufficient_data';
+      reductionPercentage = null;
+      message = 'No food records found in either 7-day period. Add daily records to generate comparison.';
+    } else if (previousWeek.recordCount === 0) {
+      isComparable = false;
+      status = 'insufficient_data';
+      reductionPercentage = null;
+      message = 'Previous 7-day baseline has no recorded daily records. Periods are not comparable.';
+    } else if (currentWeek.recordCount === 0) {
+      isComparable = false;
+      status = 'insufficient_data';
+      reductionPercentage = null;
+      message = 'Current 7-day period has no recorded daily records yet. Periods are not comparable.';
+    } else if (previousWeek.totalPrepared === 0 || currentWeek.totalPrepared === 0) {
+      isComparable = false;
+      status = 'insufficient_data';
+      reductionPercentage = null;
+      message = 'One or both 7-day periods had zero food preparation recorded. Periods are not comparable.';
+    } else {
+      // Both periods have data and preparation > 0
+      const diffDiscarded = previousWeek.totalDiscarded - currentWeek.totalDiscarded;
+
+      if (previousWeek.totalDiscarded === 0 && currentWeek.totalDiscarded === 0) {
+        status = 'zero_waste_maintained';
+        reductionPercentage = 0;
+        message = 'Zero discarded food waste sustained across both consecutive 7-day weeks!';
+      } else if (previousWeek.totalDiscarded === 0 && currentWeek.totalDiscarded > 0) {
+        status = 'new_waste_recorded';
+        reductionPercentage = null; // Division by zero avoided, cannot report a misleading percentage
+        message = `New actual discarded waste recorded (+${currentWeek.totalDiscarded} portions) vs 0 portions discarded in previous week.`;
+      } else {
+        const pct = Number(((diffDiscarded / previousWeek.totalDiscarded) * 100).toFixed(1));
+        reductionPercentage = pct;
+
+        if (pct > 0) {
+          status = 'reduced';
+          message = `${pct}% reduction in actual discarded food portions compared to previous week.`;
+        } else if (pct < 0) {
+          status = 'increased';
+          message = `${Math.abs(pct)}% increase in actual discarded food portions compared to previous week.`;
+        } else {
+          status = 'unchanged';
+          message = 'Actual discarded food portions remained unchanged compared to previous week.';
+        }
+      }
+    }
+
+    const differenceDiscarded = (previousWeek.recordCount > 0 && currentWeek.recordCount > 0)
+      ? (previousWeek.totalDiscarded - currentWeek.totalDiscarded)
+      : null;
+
+    return res.status(200).json({
+      success: true,
+      scorecard: {
+        isComparable,
+        status,
+        reductionPercentage,
+        differenceDiscarded,
+        rateDifference: Number((currentWeek.discardedWasteRate - previousWeek.discardedWasteRate).toFixed(1)),
+        message,
+        currentWeek,
+        previousWeek
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get Item-Wise Waste Accountability & Recurring Waste Insights
+// @route   GET /api/analytics/item-accountability
+// @access  Private (Staff, Admin)
+const getItemAccountability = async (req, res, next) => {
+  try {
+    const { days = 30 } = req.query;
+    const numDays = Math.max(1, Math.min(365, parseInt(days, 10) || 30));
+
+    const cutoffDate = new Date();
+    cutoffDate.setUTCDate(cutoffDate.getUTCDate() - numDays);
+    cutoffDate.setUTCHours(0, 0, 0, 0);
+
+    const [records, foodItems] = await Promise.all([
+      DailyRecord.find({ date: { $gte: cutoffDate } }).populate('foodItem'),
+      FoodItem.find({ isAvailable: true })
+    ]);
+
+    const itemMap = new Map();
+
+    foodItems.forEach((fi) => {
+      itemMap.set(fi._id.toString(), {
+        foodItemId: fi._id,
+        foodItemName: fi.name,
+        category: fi.category,
+        price: fi.price,
+        portionUnit: fi.portionUnit,
+        recordCount: 0,
+        totalPrepared: 0,
+        totalSold: 0,
+        totalLeftovers: 0,
+        totalDiscarded: 0,
+        totalRetained: 0,
+        totalUnresolved: 0,
+        disposalReasonsMap: {},
+        datesRecorded: []
+      });
+    });
+
+    records.forEach((r) => {
+      if (!r.foodItem) return;
+      const id = (r.foodItem._id || r.foodItem).toString();
+      if (!itemMap.has(id)) {
+        itemMap.set(id, {
+          foodItemId: id,
+          foodItemName: r.foodItem.name || 'Unknown Item',
+          category: r.foodItem.category || 'General',
+          price: r.foodItem.price || 0,
+          portionUnit: r.foodItem.portionUnit || 'portion',
+          recordCount: 0,
+          totalPrepared: 0,
+          totalSold: 0,
+          totalLeftovers: 0,
+          totalDiscarded: 0,
+          totalRetained: 0,
+          totalUnresolved: 0,
+          disposalReasonsMap: {},
+          datesRecorded: []
+        });
+      }
+
+      const item = itemMap.get(id);
+      item.recordCount++;
+      item.totalPrepared += r.quantityPrepared || 0;
+      item.totalSold += r.quantitySold || 0;
+      item.totalLeftovers += r.leftoverQuantity || 0;
+      item.totalDiscarded += r.discardedQuantity || 0;
+      item.totalRetained += r.retainedQuantity || 0;
+      const unres = r.unresolvedQuantity !== undefined
+        ? r.unresolvedQuantity
+        : Math.max(0, (r.leftoverQuantity || 0) - ((r.discardedQuantity || 0) + (r.retainedQuantity || 0)));
+      item.totalUnresolved += unres;
+
+      if (r.disposalReason) {
+        item.disposalReasonsMap[r.disposalReason] = (item.disposalReasonsMap[r.disposalReason] || 0) + 1;
+      }
+      if (r.date) {
+        item.datesRecorded.push(r.date.toISOString().split('T')[0]);
+      }
+    });
+
+    const items = Array.from(itemMap.values())
+      .filter((i) => i.recordCount > 0)
+      .map((item) => {
+        const discardedWasteRate = item.totalPrepared > 0
+          ? Number(((item.totalDiscarded / item.totalPrepared) * 100).toFixed(1))
+          : 0;
+        const leftoverRate = item.totalPrepared > 0
+          ? Number(((item.totalLeftovers / item.totalPrepared) * 100).toFixed(1))
+          : 0;
+
+        const disposalReasons = Object.entries(item.disposalReasonsMap).map(([reason, count]) => ({
+          reason,
+          count
+        })).sort((a, b) => b.count - a.count);
+
+        const topReason = disposalReasons.length > 0 ? disposalReasons[0].reason : '';
+
+        // Accountability Level
+        let accountabilityStatus = 'OPTIMAL';
+        if (discardedWasteRate >= 20 || item.totalDiscarded >= 15) {
+          accountabilityStatus = 'HIGH_WASTE';
+        } else if (leftoverRate >= 20 && discardedWasteRate < 20) {
+          accountabilityStatus = 'MODERATE_SURPLUS';
+        } else if (discardedWasteRate > 0) {
+          accountabilityStatus = 'LOW_WASTE';
+        }
+
+        // Rule-based Recommendation
+        let recommendation = 'Discarded food waste is within normal operational targets.';
+        if (accountabilityStatus === 'HIGH_WASTE') {
+          if (topReason.toLowerCase().includes('overprepare') || topReason.toLowerCase().includes('surplus')) {
+            recommendation = `Consistently overprepared (${item.totalDiscarded} discarded portions). Recommend reducing preparation quantity by 15-20% for upcoming serving periods.`;
+          } else if (topReason.toLowerCase().includes('spoil') || topReason.toLowerCase().includes('expire')) {
+            recommendation = `High spoilage discard rate. Suggest reviewing batch storage temperature and ingredient turnover.`;
+          } else {
+            recommendation = `High actual discarded waste rate (${discardedWasteRate}%). Recommend logging a Waste Reduction Action to adjust batch portions.`;
+          }
+        } else if (accountabilityStatus === 'MODERATE_SURPLUS') {
+          recommendation = `High surplus leftovers (${leftoverRate}%) with low discards. Staff are retaining food; review portion demand and batch preparation schedule.`;
+        } else if (item.totalSold === item.totalPrepared && item.totalPrepared > 0 && discardedWasteRate === 0) {
+          recommendation = `Frequently sells out with zero discards. Cautiously maintain preparation count.`;
+        }
+
+        return {
+          foodItemId: item.foodItemId,
+          foodItemName: item.foodItemName,
+          category: item.category,
+          price: item.price,
+          portionUnit: item.portionUnit,
+          recordCount: item.recordCount,
+          totalPrepared: item.totalPrepared,
+          totalSold: item.totalSold,
+          totalLeftovers: item.totalLeftovers,
+          totalDiscarded: item.totalDiscarded,
+          totalRetained: item.totalRetained,
+          totalUnresolved: item.totalUnresolved,
+          discardedWasteRate,
+          leftoverRate,
+          accountabilityStatus,
+          disposalReasons,
+          recommendation
+        };
+      })
+      .sort((a, b) => {
+        if (a.accountabilityStatus === 'HIGH_WASTE' && b.accountabilityStatus !== 'HIGH_WASTE') return -1;
+        if (b.accountabilityStatus === 'HIGH_WASTE' && a.accountabilityStatus !== 'HIGH_WASTE') return 1;
+        return b.totalDiscarded - a.totalDiscarded;
+      });
+
+    return res.status(200).json({
+      success: true,
+      windowDays: numDays,
+      count: items.length,
+      data: items
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getOverview,
   getItemWiseAnalytics,
   getTrends,
-  getMostWastedItems
+  getMostWastedItems,
+  getWeeklyScorecard,
+  getItemAccountability
 };

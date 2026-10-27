@@ -4,7 +4,9 @@ const {
   getOverview,
   getItemWiseAnalytics,
   getTrends,
-  getMostWastedItems
+  getMostWastedItems,
+  getWeeklyScorecard,
+  getItemAccountability
 } = require('../controllers/analyticsController');
 const { protect, authorizeRoles } = require('../middleware/authMiddleware');
 
@@ -16,5 +18,7 @@ router.get('/overview', getOverview);
 router.get('/item-wise', getItemWiseAnalytics);
 router.get('/trends', getTrends);
 router.get('/most-wasted', getMostWastedItems);
+router.get('/weekly-scorecard', getWeeklyScorecard);
+router.get('/item-accountability', getItemAccountability);
 
 module.exports = router;

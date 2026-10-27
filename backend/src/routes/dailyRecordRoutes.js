@@ -39,6 +39,6 @@ router.post(
 // Individual record endpoints
 router.get('/:id', authorizeRoles('staff', 'admin'), getDailyRecordById);
 router.put('/:id', authorizeRoles('staff', 'admin'), updateDailyRecord);
-router.delete('/:id', authorizeRoles('admin'), deleteDailyRecord);
+router.delete('/:id', authorizeRoles('staff', 'admin'), deleteDailyRecord);
 
 module.exports = router;

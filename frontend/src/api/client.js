@@ -135,7 +135,40 @@ export const analyticsService = {
     const query = new URLSearchParams(params).toString();
     const url = query ? `${API_ENDPOINTS.ANALYTICS_MOST_WASTED}?${query}` : API_ENDPOINTS.ANALYTICS_MOST_WASTED;
     return apiRequest(url, { method: 'GET' });
+  },
+  getWeeklyScorecard: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    const url = query ? `${API_ENDPOINTS.ANALYTICS_WEEKLY_SCORECARD}?${query}` : API_ENDPOINTS.ANALYTICS_WEEKLY_SCORECARD;
+    return apiRequest(url, { method: 'GET' });
+  },
+  getItemAccountability: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    const url = query ? `${API_ENDPOINTS.ANALYTICS_ITEM_ACCOUNTABILITY}?${query}` : API_ENDPOINTS.ANALYTICS_ITEM_ACCOUNTABILITY;
+    return apiRequest(url, { method: 'GET' });
   }
+};
+
+export const wasteActionService = {
+  getAll: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    const url = query ? `${API_ENDPOINTS.WASTE_ACTIONS}?${query}` : API_ENDPOINTS.WASTE_ACTIONS;
+    return apiRequest(url, { method: 'GET' });
+  },
+  getById: (id) => apiRequest(`${API_ENDPOINTS.WASTE_ACTIONS}/${id}`, { method: 'GET' }),
+  create: (actionData) =>
+    apiRequest(API_ENDPOINTS.WASTE_ACTIONS, {
+      method: 'POST',
+      body: JSON.stringify(actionData)
+    }),
+  update: (id, actionData) =>
+    apiRequest(`${API_ENDPOINTS.WASTE_ACTIONS}/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(actionData)
+    }),
+  delete: (id) =>
+    apiRequest(`${API_ENDPOINTS.WASTE_ACTIONS}/${id}`, {
+      method: 'DELETE'
+    })
 };
 
 export const forecastService = {
