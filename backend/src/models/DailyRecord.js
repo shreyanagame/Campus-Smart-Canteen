@@ -1,5 +1,17 @@
 const mongoose = require('mongoose');
 
+// Rule-based waste suggestions based on configurable threshold (default 20%)
+const getWasteSuggestion = (wastePercentage) => {
+  const waste = Number(wastePercentage) || 0;
+  if (waste >= 20) {
+    return 'High food waste. Consider preparing fewer portions next time.';
+  } else if (waste > 0) {
+    return 'Some food is left over. Review the quantity prepared.';
+  } else {
+    return 'Great! No leftover food recorded.';
+  }
+};
+
 const dailyRecordSchema = new mongoose.Schema(
   {
     date: {
@@ -18,13 +30,16 @@ const dailyRecordSchema = new mongoose.Schema(
     },
     quantitySold: {
       type: Number,
-      required: [true, 'Please specify quantity sold'],
       min: [0, 'Sold quantity cannot be negative']
     },
     leftoverQuantity: {
       type: Number,
-      required: [true, 'Leftover quantity is required'],
       min: [0, 'Leftover quantity cannot be negative']
+    },
+    wastePercentage: {
+      type: Number,
+      default: 0,
+      min: [0, 'Waste percentage cannot be negative']
     },
     discardedQuantity: {
       type: Number,
@@ -55,9 +70,16 @@ const dailyRecordSchema = new mongoose.Schema(
     }
   },
   {
-    timestamps: true
+    timestamps: true,
+    toJSON: { virtuals: true },
+    toObject: { virtuals: true }
   }
 );
+
+// Virtual for rule-based suggestion
+dailyRecordSchema.virtual('suggestion').get(function () {
+  return getWasteSuggestion(this.wastePercentage);
+});
 
 // Compound unique index on date and foodItem to prevent duplicate records on the same day
 dailyRecordSchema.index({ date: 1, foodItem: 1 }, { unique: true });
@@ -71,14 +93,26 @@ dailyRecordSchema.pre('validate', function (next) {
     this.date = d;
   }
 
+  const prep = Number(this.quantityPrepared);
+
+  // If leftoverQuantity is provided, calculate quantitySold = prep - leftover
+  if (this.leftoverQuantity !== undefined && (this.quantitySold === undefined || isNaN(this.quantitySold))) {
+    this.quantitySold = Math.max(0, prep - Number(this.leftoverQuantity));
+  } else if (this.quantitySold !== undefined && (this.leftoverQuantity === undefined || isNaN(this.leftoverQuantity))) {
+    this.leftoverQuantity = Math.max(0, prep - Number(this.quantitySold));
+  } else if (this.leftoverQuantity === undefined && this.quantitySold === undefined) {
+    this.leftoverQuantity = 0;
+    this.quantitySold = prep;
+  }
+
   // Validate that quantitySold does not exceed quantityPrepared
-  if (this.quantitySold > this.quantityPrepared) {
+  if (this.quantitySold > prep) {
     this.invalidate('quantitySold', 'Sold quantity cannot exceed prepared quantity');
   }
 
-  // Calculate or verify leftover quantity
-  if (this.quantityPrepared !== undefined && this.quantitySold !== undefined) {
-    this.leftoverQuantity = this.quantityPrepared - this.quantitySold;
+  // Validate that leftoverQuantity does not exceed quantityPrepared
+  if (this.leftoverQuantity > prep) {
+    this.invalidate('leftoverQuantity', 'Leftover quantity cannot exceed prepared quantity');
   }
 
   // Validate that discardedQuantity does not exceed leftoverQuantity
@@ -86,14 +120,25 @@ dailyRecordSchema.pre('validate', function (next) {
     this.invalidate('discardedQuantity', 'Discarded/wasted quantity cannot exceed leftover quantity');
   }
 
+  // Calculate waste percentage safely: (leftoverQuantity / prepared) * 100
+  if (prep > 0 && this.leftoverQuantity !== undefined) {
+    this.wastePercentage = Number(((this.leftoverQuantity / prep) * 100).toFixed(2));
+  } else {
+    this.wastePercentage = 0;
+  }
+
   // Stockout flag automatically set if prepared items ran out completely and prepared > 0
-  if (this.quantityPrepared > 0 && this.quantitySold >= this.quantityPrepared) {
+  if (prep > 0 && this.quantitySold >= prep) {
     this.isStockout = true;
+  } else {
+    this.isStockout = false;
   }
 
   next();
 });
 
 const DailyRecord = mongoose.model('DailyRecord', dailyRecordSchema);
+DailyRecord.getWasteSuggestion = getWasteSuggestion;
 
 module.exports = DailyRecord;
+

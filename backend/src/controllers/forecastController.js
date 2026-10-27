@@ -1,5 +1,6 @@
 const Forecast = require('../models/Forecast');
 const FoodItem = require('../models/FoodItem');
+const Order = require('../models/Order');
 const { generateAndSaveForecasts } = require('../services/forecastService');
 
 // @desc    Trigger next-month demand forecast generation
@@ -147,25 +148,43 @@ const getDailyRecommendations = async (req, res, next) => {
 
     let totalSuggestedPreparation = 0;
     let totalPredictedDemand = 0;
+    let totalActivePreorders = 0;
 
-    const recommendations = forecasts.map((f) => {
-      totalSuggestedPreparation += f.recommendedPreparation;
-      totalPredictedDemand += f.predictedDemand;
+    const recommendations = await Promise.all(
+      forecasts.map(async (f) => {
+        // Query active pre-orders (excluding cancelled orders)
+        const activePreorders = f.foodItem?._id
+          ? await Order.getActivePreordersCount(f.foodItem._id, targetDate)
+          : 0;
 
-      return {
-        foodItemId: f.foodItem?._id,
-        foodItemName: f.foodItem?.name || 'Unknown Item',
-        category: f.foodItem?.category || 'General',
-        portionUnit: f.foodItem?.portionUnit || 'plate',
-        price: f.foodItem?.price || 0,
-        forecastDate: f.forecastDate.toISOString().split('T')[0],
-        predictedDemand: f.predictedDemand,
-        recommendedPreparation: f.recommendedPreparation,
-        safetyMarginPercent: f.safetyMarginPercent,
-        recommendationReason: f.recommendationReason,
-        trainingCoverage: f.trainingDataCoverage
-      };
-    });
+        totalActivePreorders += activePreorders;
+        totalPredictedDemand += f.predictedDemand;
+
+        // Preparation recommendations guarantee covering all active pre-orders
+        const recommendedPreparation = Math.max(f.recommendedPreparation, activePreorders);
+        totalSuggestedPreparation += recommendedPreparation;
+
+        let recommendationReason = f.recommendationReason;
+        if (activePreorders > 0) {
+          recommendationReason += ` Includes ${activePreorders} active pre-order portion(s). Preparation floored to fulfill confirmed student/faculty demand.`;
+        }
+
+        return {
+          foodItemId: f.foodItem?._id,
+          foodItemName: f.foodItem?.name || 'Unknown Item',
+          category: f.foodItem?.category || 'General',
+          portionUnit: f.foodItem?.portionUnit || 'plate',
+          price: f.foodItem?.price || 0,
+          forecastDate: f.forecastDate.toISOString().split('T')[0],
+          predictedDemand: f.predictedDemand,
+          activePreorders,
+          recommendedPreparation,
+          safetyMarginPercent: f.safetyMarginPercent,
+          recommendationReason,
+          trainingCoverage: f.trainingDataCoverage
+        };
+      })
+    );
 
     return res.status(200).json({
       success: true,
@@ -173,6 +192,7 @@ const getDailyRecommendations = async (req, res, next) => {
       count: recommendations.length,
       totals: {
         totalPredictedDemand,
+        totalActivePreorders,
         totalSuggestedPreparation
       },
       recommendations

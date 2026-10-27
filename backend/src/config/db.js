@@ -2,7 +2,13 @@ const mongoose = require('mongoose');
 
 const connectDB = async () => {
   try {
-    const mongoURI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/campus_canteen';
+    const isTest = process.env.NODE_ENV === 'test';
+    const defaultURI = isTest
+      ? 'mongodb://127.0.0.1:27017/campus_canteen_test'
+      : 'mongodb://127.0.0.1:27017/campus_canteen';
+    const mongoURI = isTest
+      ? (process.env.MONGODB_TEST_URI || defaultURI)
+      : (process.env.MONGODB_URI || defaultURI);
     
     const conn = await mongoose.connect(mongoURI, {
       serverSelectionTimeoutMS: 5000, // Timeout after 5s instead of hanging

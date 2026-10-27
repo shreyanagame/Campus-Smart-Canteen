@@ -22,16 +22,31 @@ const register = async (req, res, next) => {
     // Security check: Restrict self-registration as staff or admin
     if (['staff', 'admin'].includes(assignedRole)) {
       const userCount = await User.countDocuments();
-      // If there are already users, self-registration as staff or admin is disallowed
-      // (must be created by an existing admin)
-      if (userCount > 0) {
-        return res.status(403).json({
-          success: false,
-          message: 'Self-registration as staff or admin is restricted. Please register as student/faculty or contact administrator.'
-        });
+
+      if (assignedRole === 'admin') {
+        // If there are already users, self-registration as admin is disallowed
+        // (must be created by an existing admin)
+        if (userCount > 0) {
+          return res.status(403).json({
+            success: false,
+            message: 'Self-registration as staff or admin is restricted. Please register as student/faculty or contact administrator.'
+          });
+        }
+        console.log(`[Bootstrap] Initial admin user account created for: ${email}`);
+      } else if (assignedRole === 'staff') {
+        const staffAccessCode = req.body.staffAccessCode;
+        const validStaffCode = process.env.STAFF_ACCESS_CODE || 'CANTEEN_STAFF_2026';
+
+        // Staff registration is permitted if userCount === 0 (bootstrap) or valid staff code is provided
+        if (userCount === 0 || (staffAccessCode && staffAccessCode === validStaffCode)) {
+          console.log(`[Auth] Staff user account created for: ${email}`);
+        } else {
+          return res.status(403).json({
+            success: false,
+            message: 'Self-registration as staff or admin is restricted. Please register as student/faculty or contact administrator.'
+          });
+        }
       }
-      // If userCount === 0, allow bootstrap initial admin
-      console.log(`[Bootstrap] Initial ${assignedRole} user account created for: ${email}`);
     }
 
     // Create user

@@ -57,6 +57,22 @@ describe('Authentication & Role-Based Access Control (RBAC)', () => {
       expect(res.body.message).toContain('Self-registration as staff or admin is restricted');
     });
 
+    test('TC-AUTH-02B: Staff self-registration succeeds when valid staffAccessCode is provided', async () => {
+      const res = await request(app)
+        .post('/api/auth/register')
+        .send({
+          name: 'Authorized Staff',
+          email: 'authstaff@campus.edu',
+          password: 'Password123',
+          role: 'staff',
+          staffAccessCode: 'CANTEEN_STAFF_2026'
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.user.role).toBe('staff');
+    });
+
     test('TC-AUTH-03: Register student successfully with default role', async () => {
       const res = await request(app)
         .post('/api/auth/register')

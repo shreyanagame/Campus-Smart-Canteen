@@ -291,4 +291,118 @@ describe('Daily Canteen Records Module', () => {
       expect(res.body.data.isAvailable).toBe(false);
     });
   });
+
+  describe('4. Simplified Food Waste Optimization & Rule-Based Suggestions', () => {
+    let wasteFoodItem;
+
+    beforeAll(async () => {
+      const itemRes = await request(app)
+        .post('/api/food-items')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          name: 'Vegetable Biryani',
+          category: 'Lunch',
+          price: 90,
+          portionUnit: 'plate'
+        });
+      wasteFoodItem = itemRes.body.data;
+    });
+
+    test('TC-WASTE-01: Reject leftover quantity greater than prepared quantity', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-18',
+          foodItem: wasteFoodItem._id,
+          quantityPrepared: 50,
+          leftoverQuantity: 60
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(JSON.stringify(res.body)).toContain('Leftover quantity cannot exceed prepared quantity');
+    });
+
+    test('TC-WASTE-02: Safe handling of zero prepared quantity (no division by zero)', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-18',
+          foodItem: wasteFoodItem._id,
+          quantityPrepared: 0,
+          leftoverQuantity: 0
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.quantityPrepared).toBe(0);
+      expect(res.body.data.leftoverQuantity).toBe(0);
+      expect(res.body.data.quantitySold).toBe(0);
+      expect(res.body.data.wastePercentage).toBe(0);
+      expect(res.body.data.suggestion).toBe('Great! No leftover food recorded.');
+    });
+
+    test('TC-WASTE-03: 0% waste case returns "Great! No leftover food recorded."', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-19',
+          foodItem: wasteFoodItem._id,
+          quantityPrepared: 100,
+          leftoverQuantity: 0
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.quantityPrepared).toBe(100);
+      expect(res.body.data.leftoverQuantity).toBe(0);
+      expect(res.body.data.quantitySold).toBe(100); // 100 - 0 = 100
+      expect(res.body.data.wastePercentage).toBe(0);
+      expect(res.body.data.suggestion).toBe('Great! No leftover food recorded.');
+    });
+
+    test('TC-WASTE-04: Greater than 0% but below 20% waste returns review suggestion', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-20',
+          foodItem: wasteFoodItem._id,
+          quantityPrepared: 100,
+          leftoverQuantity: 15
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.quantityPrepared).toBe(100);
+      expect(res.body.data.leftoverQuantity).toBe(15);
+      expect(res.body.data.quantitySold).toBe(85); // 100 - 15 = 85
+      expect(res.body.data.wastePercentage).toBe(15); // 15%
+      expect(res.body.data.suggestion).toBe('Some food is left over. Review the quantity prepared.');
+    });
+
+    test('TC-WASTE-05: 20% or more waste returns high food waste suggestion', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-21',
+          foodItem: wasteFoodItem._id,
+          quantityPrepared: 100,
+          leftoverQuantity: 25
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.quantityPrepared).toBe(100);
+      expect(res.body.data.leftoverQuantity).toBe(25);
+      expect(res.body.data.quantitySold).toBe(75); // 100 - 25 = 75
+      expect(res.body.data.wastePercentage).toBe(25); // 25%
+      expect(res.body.data.suggestion).toBe('High food waste. Consider preparing fewer portions next time.');
+    });
+  });
 });
+

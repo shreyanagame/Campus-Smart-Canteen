@@ -64,6 +64,7 @@ app.use('/api/daily-records', require('./routes/dailyRecordRoutes'));
 app.use('/api/analytics', require('./routes/analyticsRoutes'));
 app.use('/api/forecasts', require('./routes/forecastRoutes'));
 app.use('/api/recommendations', require('./routes/recommendationRoutes'));
+app.use('/api/orders', require('./routes/orderRoutes'));
 
 // 404 Route Handler
 app.use((req, res, next) => {
