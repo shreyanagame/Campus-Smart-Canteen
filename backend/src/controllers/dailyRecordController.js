@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const DailyRecord = require('../models/DailyRecord');
 const FoodItem = require('../models/FoodItem');
 const Order = require('../models/Order');
@@ -21,7 +22,7 @@ const createDailyRecord = async (req, res, next) => {
       quantityPrepared,
       quantitySold,
       leftoverQuantity,
-      discardedQuantity = 0,
+      discardedQuantity,
       retainedQuantity = 0,
       disposalReason = '',
       status,
@@ -40,6 +41,13 @@ const createDailyRecord = async (req, res, next) => {
     }
 
     const normalizedDate = normalizeDate(date);
+
+    if (disposalReason && !DailyRecord.ALLOWED_DISPOSAL_REASONS.includes(disposalReason.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid disposal reason: "${disposalReason}". Allowed values: ${DailyRecord.ALLOWED_DISPOSAL_REASONS.join(', ')}`
+      });
+    }
 
     // Prevent duplicate daily record for the same food item on the same date and serving period
     const existing = await DailyRecord.findOne({
@@ -109,11 +117,25 @@ const createDailyRecord = async (req, res, next) => {
       });
     }
 
-    const discarded = parseInt(discardedQuantity, 10) || 0;
+    let discarded;
+    if (discardedQuantity !== undefined) {
+      discarded = parseInt(discardedQuantity, 10);
+    } else {
+      // Since all leftover food is discarded at the end of the day, default discarded to leftovers
+      discarded = leftovers;
+    }
+
     if (isNaN(discarded) || discarded < 0) {
       return res.status(400).json({
         success: false,
         message: 'Discarded quantity cannot be negative'
+      });
+    }
+
+    if (discarded > prep) {
+      return res.status(400).json({
+        success: false,
+        message: 'Discarded quantity cannot exceed quantity prepared'
       });
     }
 
@@ -154,7 +176,7 @@ const createDailyRecord = async (req, res, next) => {
       preorders = await Order.getActivePreordersCount(foodItem, normalizedDate);
     }
 
-    const wastePercentage = prep > 0 ? Number(((leftovers / prep) * 100).toFixed(2)) : 0;
+    const wastePercentage = prep > 0 ? Number(((discarded / prep) * 100).toFixed(2)) : 0;
     const leftoverRate = prep > 0 ? Number(((leftovers / prep) * 100).toFixed(2)) : 0;
     const discardedWastePercentage = prep > 0 ? Number(((discarded / prep) * 100).toFixed(2)) : 0;
 
@@ -343,12 +365,22 @@ const updateDailyRecord = async (req, res, next) => {
       });
     }
 
-    const discarded = discardedQuantity !== undefined ? parseInt(discardedQuantity, 10) : record.discardedQuantity;
+    let discarded = discardedQuantity !== undefined ? parseInt(discardedQuantity, 10) : record.discardedQuantity;
+    if (discardedQuantity === undefined && leftoverQuantity !== undefined && (record.discardedQuantity === 0 || record.discardedQuantity === undefined)) {
+      discarded = leftovers;
+    }
 
     if (isNaN(discarded) || discarded < 0) {
       return res.status(400).json({
         success: false,
         message: 'Discarded quantity cannot be negative'
+      });
+    }
+
+    if (discarded > prep) {
+      return res.status(400).json({
+        success: false,
+        message: 'Discarded quantity cannot exceed quantity prepared'
       });
     }
 
@@ -385,7 +417,7 @@ const updateDailyRecord = async (req, res, next) => {
     const unresolved = Math.max(0, leftovers - (discarded + retained));
     const effectiveStatus = status || (unresolved === 0 ? 'finalized' : (record.status || 'draft'));
 
-    const wastePercentage = prep > 0 ? Number(((leftovers / prep) * 100).toFixed(2)) : 0;
+    const wastePercentage = prep > 0 ? Number(((discarded / prep) * 100).toFixed(2)) : 0;
     const leftoverRate = prep > 0 ? Number(((leftovers / prep) * 100).toFixed(2)) : 0;
     const discardedWastePercentage = prep > 0 ? Number(((discarded / prep) * 100).toFixed(2)) : 0;
 
@@ -397,7 +429,14 @@ const updateDailyRecord = async (req, res, next) => {
     record.discardedQuantity = discarded;
     record.retainedQuantity = retained;
     record.unresolvedQuantity = unresolved;
-    if (disposalReason !== undefined) record.disposalReason = disposalReason;
+    if (disposalReason !== undefined && disposalReason !== '' && !DailyRecord.ALLOWED_DISPOSAL_REASONS.includes(disposalReason.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid disposal reason: "${disposalReason}". Allowed values: ${DailyRecord.ALLOWED_DISPOSAL_REASONS.join(', ')}`
+      });
+    }
+
+    if (disposalReason !== undefined) record.disposalReason = disposalReason.trim();
     record.wastePercentage = wastePercentage;
     record.discardedWastePercentage = discardedWastePercentage;
     record.leftoverRate = leftoverRate;
@@ -428,6 +467,13 @@ const updateDailyRecord = async (req, res, next) => {
 // @access  Private (Staff, Admin)
 const deleteDailyRecord = async (req, res, next) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid daily record ID'
+      });
+    }
+
     const record = await DailyRecord.findById(req.params.id);
 
     if (!record) {
@@ -473,7 +519,7 @@ const getDailySummary = async (req, res, next) => {
     records.forEach((r) => {
       totalPrepared += r.quantityPrepared || 0;
       totalSold += r.quantitySold || 0;
-      totalLeftovers += r.leftoverQuantity || 0;
+      totalLeftovers += (r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, (r.quantityPrepared || 0) - (r.quantitySold || 0)));
       totalDiscarded += r.discardedQuantity || 0;
       totalRetained += r.retainedQuantity || 0;
       totalUnresolved += r.unresolvedQuantity !== undefined ? r.unresolvedQuantity : Math.max(0, (r.leftoverQuantity || 0) - ((r.discardedQuantity || 0) + (r.retainedQuantity || 0)));
@@ -488,8 +534,13 @@ const getDailySummary = async (req, res, next) => {
 
     const leftoverPercentage = totalPrepared > 0 ? ((totalLeftovers / totalPrepared) * 100).toFixed(2) : 0;
     const discardedPercentage = totalPrepared > 0 ? ((totalDiscarded / totalPrepared) * 100).toFixed(2) : 0;
-    const wastePercentage = totalPrepared > 0 ? parseFloat(((totalLeftovers / totalPrepared) * 100).toFixed(2)) : 0;
-    const suggestion = DailyRecord.getWasteSuggestion(wastePercentage);
+    const wastePercentage = totalPrepared > 0 ? parseFloat(((totalDiscarded / totalPrepared) * 100).toFixed(2)) : 0;
+    const suggestion = DailyRecord.getWasteSuggestion({
+      discardedWasteRate: parseFloat(discardedPercentage),
+      leftoverRate: parseFloat(leftoverPercentage),
+      isStockout: totalPrepared > 0 && totalSold >= totalPrepared,
+      threshold: 20
+    });
 
     const activePreorders = await Order.getActivePreordersSummaryForDate(queryDate);
 

@@ -307,7 +307,7 @@ describe('Food Waste Accountability & Weekly Reduction Tracker Module', () => {
           leftoverQuantity: 15,
           discardedQuantity: 10, // 10 portions discarded
           retainedQuantity: 5,
-          disposalReason: 'Overprepared batch',
+          disposalReason: 'Over-prepared Batch',
           status: 'finalized'
         });
 
@@ -346,7 +346,7 @@ describe('Food Waste Accountability & Weekly Reduction Tracker Module', () => {
           leftoverQuantity: 10,
           discardedQuantity: 9,
           retainedQuantity: 1,
-          disposalReason: 'Overprepared batch',
+          disposalReason: 'Over-prepared Batch',
           status: 'finalized'
         });
 
@@ -394,7 +394,7 @@ describe('Food Waste Accountability & Weekly Reduction Tracker Module', () => {
           leftoverQuantity: 8,
           discardedQuantity: 5,
           retainedQuantity: 3,
-          disposalReason: 'Customer plate return',
+          disposalReason: 'Customer Plate Return',
           status: 'finalized'
         });
 
@@ -431,8 +431,8 @@ describe('Food Waste Accountability & Weekly Reduction Tracker Module', () => {
       expect(rajmaItem.discardedWasteRate).toBeGreaterThan(0);
       expect(Array.isArray(rajmaItem.disposalReasons)).toBe(true);
 
-      // Disposal reasons should aggregate 'Overprepared batch'
-      const overprepared = rajmaItem.disposalReasons.find((r) => r.reason === 'Overprepared batch');
+      // Disposal reasons should aggregate 'Over-prepared Batch'
+      const overprepared = rajmaItem.disposalReasons.find((r) => r.reason === 'Over-prepared Batch');
       expect(overprepared).toBeDefined();
       expect(overprepared.count).toBeGreaterThanOrEqual(1);
 

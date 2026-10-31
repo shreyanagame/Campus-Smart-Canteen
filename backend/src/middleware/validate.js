@@ -1,5 +1,13 @@
 const { body, validationResult } = require('express-validator');
 
+const ALLOWED_DISPOSAL_REASONS = [
+  'Over-prepared Batch',
+  'End of Day Spoilage',
+  'Cooking / Temperature Issue',
+  'Customer Plate Return',
+  'Other'
+];
+
 // Helper to format validation errors
 const handleValidationErrors = (req, res, next) => {
   const errors = validationResult(req);
@@ -151,6 +159,9 @@ const validateDailyRecord = [
         : !isNaN(prepared) && !isNaN(sold)
         ? prepared - sold
         : Infinity;
+      if (!isNaN(prepared) && !isNaN(discarded) && discarded > prepared) {
+        throw new Error('Discarded quantity cannot exceed prepared quantity');
+      }
       if (!isNaN(discarded) && discarded > effectiveLeftovers) {
         throw new Error('Discarded quantity cannot exceed leftover quantity');
       }
@@ -186,8 +197,10 @@ const validateDailyRecord = [
     .isIn(['draft', 'finalized'])
     .withMessage('Status must be either draft or finalized'),
   body('disposalReason')
-    .optional()
-    .trim(),
+    .optional({ values: 'falsy' })
+    .trim()
+    .isIn(ALLOWED_DISPOSAL_REASONS)
+    .withMessage(`Disposal reason must be one of: ${ALLOWED_DISPOSAL_REASONS.join(', ')}`),
   body('confirmedPreorders')
     .optional()
     .isInt({ min: 0 })

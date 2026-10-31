@@ -1,45 +1,20 @@
 const mongoose = require('mongoose');
 
-// Rule-based waste suggestions prioritizing actual discarded waste
-const getWasteSuggestion = (arg1, maybeOptions) => {
-  // Backwards compatibility if called with a single number (e.g. from existing unit tests)
-  if (typeof arg1 === 'number') {
-    const waste = Number(arg1) || 0;
-    if (waste >= 20) {
-      return 'High food waste. Consider preparing fewer portions next time.';
-    } else if (waste > 0) {
-      return 'Some food is left over. Review the quantity prepared.';
-    } else {
-      return 'Great! No leftover food recorded.';
-    }
-  }
+// Rule-based waste suggestions based on configurable threshold (default 20%)
+const getWasteSuggestion = (arg1) => {
+  const waste = typeof arg1 === 'number'
+    ? (Number(arg1) || 0)
+    : (arg1 && typeof arg1 === 'object' && arg1.discardedWasteRate !== undefined
+        ? (Number(arg1.discardedWasteRate) || 0)
+        : 0);
 
-  const options = (typeof arg1 === 'object' && arg1 !== null) ? arg1 : (maybeOptions || {});
-  const {
-    discardedWasteRate = 0,
-    leftoverRate = 0,
-    isStockout = false,
-    status = 'finalized',
-    unresolvedQuantity = 0,
-    threshold = 20
-  } = options;
-
-  if (status === 'draft' || unresolvedQuantity > 0) {
-    return 'Missing disposal details: record has unresolved leftovers. Please finalize discarded and retained quantities.';
+  if (waste >= 20) {
+    return 'High food waste. Consider preparing fewer portions next time.';
+  } else if (waste > 0) {
+    return 'Some food is left over. Review the quantity prepared.';
+  } else {
+    return 'Great! No leftover food recorded.';
   }
-  if (discardedWasteRate >= threshold) {
-    return 'High actual discarded waste. Consider reducing preparation for the next comparable serving period.';
-  }
-  if (discardedWasteRate < 5 && isStockout) {
-    return 'Low discarded waste with stockout recorded. Consider cautiously increasing preparation.';
-  }
-  if (leftoverRate >= threshold && discardedWasteRate < threshold) {
-    return 'High leftovers with low discarded waste. Review safe storage, reuse practices, and preparation timing.';
-  }
-  if (discardedWasteRate > 0) {
-    return 'Some food was discarded. Review portion sizes and kitchen handling.';
-  }
-  return 'Great! No leftover food recorded.';
 };
 
 const dailyRecordSchema = new mongoose.Schema(
@@ -78,7 +53,6 @@ const dailyRecordSchema = new mongoose.Schema(
     },
     discardedQuantity: {
       type: Number,
-      default: 0,
       min: [0, 'Discarded quantity cannot be negative']
     },
     retainedQuantity: {
@@ -94,6 +68,10 @@ const dailyRecordSchema = new mongoose.Schema(
     disposalReason: {
       type: String,
       trim: true,
+      enum: {
+        values: ['', 'Over-prepared Batch', 'End of Day Spoilage', 'Cooking / Temperature Issue', 'Customer Plate Return', 'Other'],
+        message: '{VALUE} is not a valid disposal reason'
+      },
       default: ''
     },
     // Retained for backward compatibility with existing tests
@@ -146,18 +124,7 @@ const dailyRecordSchema = new mongoose.Schema(
 
 // Virtual for rule-based suggestion
 dailyRecordSchema.virtual('suggestion').get(function () {
-  // If discarded and retained were not recorded at all (legacy or initial creation with leftovers only)
-  if (this.discardedQuantity === 0 && this.retainedQuantity === 0 && !this.disposalReason && this.status !== 'finalized') {
-    return getWasteSuggestion(this.wastePercentage);
-  }
-  return getWasteSuggestion({
-    discardedWasteRate: this.discardedWastePercentage,
-    leftoverRate: this.leftoverRate,
-    isStockout: this.isStockout,
-    status: this.status,
-    unresolvedQuantity: this.unresolvedQuantity,
-    threshold: 20
-  });
+  return getWasteSuggestion(this.wastePercentage);
 });
 
 // Compound unique index on date, foodItem, and servingPeriod to prevent duplicate records
@@ -174,14 +141,20 @@ dailyRecordSchema.pre('validate', function (next) {
 
   const prep = Number(this.quantityPrepared);
 
-  // If leftoverQuantity is provided, calculate quantitySold = prep - leftover
-  if (this.leftoverQuantity !== undefined && (this.quantitySold === undefined || isNaN(this.quantitySold))) {
-    this.quantitySold = Math.max(0, prep - Number(this.leftoverQuantity));
-  } else if (this.quantitySold !== undefined && (this.leftoverQuantity === undefined || isNaN(this.leftoverQuantity))) {
+  // Calculate leftover quantity automatically as Quantity Prepared - Quantity Sold wherever needed internally
+  if (this.quantitySold !== undefined && !isNaN(this.quantitySold)) {
     this.leftoverQuantity = Math.max(0, prep - Number(this.quantitySold));
-  } else if (this.leftoverQuantity === undefined && this.quantitySold === undefined) {
+  } else if (this.leftoverQuantity !== undefined && !isNaN(this.leftoverQuantity)) {
+    // Backwards compatibility if only leftoverQuantity was provided
+    this.quantitySold = Math.max(0, prep - Number(this.leftoverQuantity));
+  } else {
     this.leftoverQuantity = 0;
     this.quantitySold = prep;
+  }
+
+  // If discardedQuantity is not explicitly set, since all leftover food is discarded at the end of the day, default discarded to leftovers
+  if (this.discardedQuantity === undefined || this.discardedQuantity === null) {
+    this.discardedQuantity = this.leftoverQuantity;
   }
 
   // Validate that quantitySold does not exceed quantityPrepared
@@ -198,7 +171,12 @@ dailyRecordSchema.pre('validate', function (next) {
   const discarded = Number(this.discardedQuantity) || 0;
   const retained = Number(this.retainedQuantity) || 0;
 
-  // Validate that discardedQuantity does not exceed leftoverQuantity
+  // Validate that discardedQuantity does not exceed prepared quantity
+  if (discarded > prep) {
+    this.invalidate('discardedQuantity', 'Discarded quantity cannot exceed prepared quantity');
+  }
+
+  // Validate that discardedQuantity does not exceed leftover quantity
   if (discarded > leftover) {
     this.invalidate('discardedQuantity', 'Discarded/wasted quantity cannot exceed leftover quantity');
   }
@@ -216,9 +194,9 @@ dailyRecordSchema.pre('validate', function (next) {
   // Calculate unresolved leftover quantity without silently assigning to waste
   this.unresolvedQuantity = Math.max(0, leftover - (discarded + retained));
 
-  // Calculate rates safely: prevent division by zero
+  // Calculate food waste percentage using: (Quantity Discarded / Quantity Prepared) * 100
   if (prep > 0) {
-    this.wastePercentage = Number(((leftover / prep) * 100).toFixed(2));
+    this.wastePercentage = Number(((discarded / prep) * 100).toFixed(2));
     this.leftoverRate = Number(((leftover / prep) * 100).toFixed(2));
     this.discardedWastePercentage = Number(((discarded / prep) * 100).toFixed(2));
   } else {
@@ -244,6 +222,13 @@ dailyRecordSchema.pre('validate', function (next) {
 
 const DailyRecord = mongoose.model('DailyRecord', dailyRecordSchema);
 DailyRecord.getWasteSuggestion = getWasteSuggestion;
+DailyRecord.ALLOWED_DISPOSAL_REASONS = [
+  'Over-prepared Batch',
+  'End of Day Spoilage',
+  'Cooking / Temperature Issue',
+  'Customer Plate Return',
+  'Other'
+];
 
 module.exports = DailyRecord;
 

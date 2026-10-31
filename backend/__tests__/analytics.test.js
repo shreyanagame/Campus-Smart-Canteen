@@ -238,4 +238,117 @@ describe('Food Waste Analytics Module', () => {
       expect(res.body.byDiscarded[0].name).toBe('Veg Thali');
     });
   });
+
+  describe('4. Recurring High-Waste Detection & Demand-Based Preparation Suggestions', () => {
+    let recurringItem;
+
+    beforeAll(async () => {
+      // Create an item that will experience recurring high waste across 3 days
+      const itemRes = await request(app)
+        .post('/api/food-items')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          name: 'Schezwan Fried Rice',
+          category: 'Lunch',
+          price: 110,
+          portionUnit: 'plate'
+        });
+      recurringItem = itemRes.body.data;
+
+      // Seed 3 days of records: Prep = 100, Sold = 75 (Demand = 75), Discarded = 25 (25% waste)
+      const testDays = ['2026-10-05', '2026-10-06', '2026-10-07'];
+      for (const d of testDays) {
+        await request(app)
+          .post('/api/daily-records')
+          .set('Authorization', `Bearer ${staffToken}`)
+          .send({
+            date: d,
+            foodItem: recurringItem._id,
+            servingPeriod: 'Lunch',
+            quantityPrepared: 100,
+            quantitySold: 75,
+            leftoverQuantity: 25,
+            discardedQuantity: 25,
+            retainedQuantity: 0,
+            disposalReason: 'Over-prepared Batch',
+            status: 'finalized'
+          });
+      }
+    });
+
+    test('TC-ANL-08: Detects recurring high-waste food item and provides reduction suggestion based on actual demand', async () => {
+      const res = await request(app)
+        .get('/api/analytics/item-accountability?days=30')
+        .set('Authorization', `Bearer ${staffToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+
+      const target = res.body.data.find((i) => i.foodItemId === recurringItem._id);
+      expect(target).toBeDefined();
+
+      // Verified sufficiency
+      expect(target.recordCount).toBe(3);
+      expect(target.isDataSufficient).toBe(true);
+      expect(target.highWasteDaysCount).toBe(3);
+
+      // Verified metrics
+      expect(target.discardedWasteRate).toBe(25.0);
+      expect(target.accountabilityStatus).toBe('HIGH_WASTE');
+      expect(target.averageDailyDemand).toBe(75);
+      expect(target.averageDailyPrepared).toBe(100);
+      expect(target.averageDailyDiscarded).toBe(25);
+
+      // Verified rule-based preparation reduction calculations
+      expect(target.suggestedPreparationCap).toBe(79); // 75 * 1.05 = ~79 portions
+      expect(target.suggestedReductionPortions).toBe(21); // 100 - 79 = 21 portions
+      expect(target.suggestedReductionPercentage).toBe(21); // 21% reduction
+
+      // Concrete recommendation mentions actual demand and suggested reduction
+      expect(target.recommendation).toContain('Consistently overprepared');
+      expect(target.recommendation).toContain('Actual daily demand averages 75 portions vs 100 prepared');
+      expect(target.recommendation).toContain('reducing preparation quantity by 21 portions (~21%)');
+      expect(target.recommendation).toContain('cap daily preparation at 79 portions');
+    });
+
+    test('TC-ANL-09: Safely handles insufficient historical data (<3 days) and withholds speculative suggestions', async () => {
+      const res = await request(app)
+        .get('/api/analytics/item-accountability?days=30')
+        .set('Authorization', `Bearer ${staffToken}`);
+
+      expect(res.status).toBe(200);
+
+      // Masala Dosa has only 1 record (seeded in beforeAll)
+      const dosaItem = res.body.data.find((i) => i.foodItemName === 'Masala Dosa');
+      expect(dosaItem).toBeDefined();
+      expect(dosaItem.recordCount).toBe(1);
+      expect(dosaItem.isDataSufficient).toBe(false);
+      expect(dosaItem.accountabilityStatus).toBe('INSUFFICIENT_DATA');
+      expect(dosaItem.recommendation).toContain('Insufficient historical data (1/3 records)');
+    });
+
+    test('TC-ANL-10: Weekly scorecard tracks and compares previous vs current weekly waste percentages and reports observed improvement', async () => {
+      // Comparison across 2026-10-08:
+      // Current 7 days (2026-10-02 to 2026-10-08): has Fried Rice (3 days * 25 discarded) + Thali (8 discarded)
+      // Previous 7 days (2026-09-25 to 2026-10-01): has Day 1 Thali (12 discarded) + Dosa (0 discarded)
+      const res = await request(app)
+        .get('/api/analytics/weekly-scorecard?referenceDate=2026-10-08')
+        .set('Authorization', `Bearer ${staffToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+
+      const sc = res.body.scorecard;
+      expect(sc.isComparable).toBe(true);
+      expect(sc).toHaveProperty('previousWastePercentage');
+      expect(sc).toHaveProperty('currentWastePercentage');
+      expect(sc).toHaveProperty('rateDifference');
+      expect(sc).toHaveProperty('observedTrend');
+      expect(typeof sc.previousWastePercentage).toBe('number');
+      expect(typeof sc.currentWastePercentage).toBe('number');
+      // Verifies non-causal observed reporting language
+      expect(sc.message).toMatch(/(reduction|increase|unchanged)/i);
+    });
+  });
 });
+

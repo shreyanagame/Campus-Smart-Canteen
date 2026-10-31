@@ -224,17 +224,27 @@ def generate_forecasts_for_items(
             all_maes.append(mae)
             all_rmses.append(rmse)
 
-        # Historical leftover rate analysis to adjust recommendations
+        # Actual discarded waste and leftover rate analysis to adjust recommendations
         total_prep = sum(float(r.get('quantityPrepared', 0)) for r in item_records)
-        total_leftovers = sum(float(r.get('leftoverQuantity', 0)) for r in item_records)
+        total_leftovers = sum(
+            float(r.get('leftoverQuantity')) if r.get('leftoverQuantity') is not None
+            else max(0.0, float(r.get('quantityPrepared', 0)) - float(r.get('quantitySold', 0)))
+            for r in item_records
+        )
+        total_discarded = sum(
+            float(r.get('discardedQuantity')) if r.get('discardedQuantity') is not None
+            else (float(r.get('leftoverQuantity')) if r.get('leftoverQuantity') is not None else max(0.0, float(r.get('quantityPrepared', 0)) - float(r.get('quantitySold', 0))))
+            for r in item_records
+        )
         historical_leftover_pct = (total_leftovers / total_prep * 100.0) if total_prep > 0 else 0.0
+        historical_discarded_pct = (total_discarded / total_prep * 100.0) if total_prep > 0 else 0.0
 
-        # High leftover penalty: if leftovers > 15%, reduce safety buffer to curb waste
+        # High waste penalty: if actual discarded waste > 15%, reduce safety buffer to curb waste
         effective_safety_margin = safety_margin_percent
         waste_reduction_note = ""
-        if historical_leftover_pct > 15.0:
+        if historical_discarded_pct > 15.0 or historical_leftover_pct > 15.0:
             effective_safety_margin = max(0.0, safety_margin_percent - 5.0)
-            waste_reduction_note = f" (Safety buffer adjusted from {safety_margin_percent}% to {effective_safety_margin}% due to high recurring leftover rate of {historical_leftover_pct:.1f}%)"
+            waste_reduction_note = f" (Safety buffer adjusted from {safety_margin_percent}% to {effective_safety_margin}% due to high recurring leftover rate of {historical_leftover_pct:.1f}% [discarded waste: {historical_discarded_pct:.1f}%])"
 
         item_daily_forecasts = []
 

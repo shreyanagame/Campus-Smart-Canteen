@@ -41,14 +41,19 @@ const calculateBaselineForecast = (records, targetDates, safetyMargin = 5.0) => 
   const weekdayCounts = Array(7).fill(0);
   let totalPrep = 0;
   let totalLeftovers = 0;
+  let totalDiscarded = 0;
 
   sorted.forEach((r) => {
     const w = new Date(r.date).getUTCDay();
     const sold = r.quantitySold || 0;
+    const prep = r.quantityPrepared || 0;
+    const leftover = r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, prep - sold);
+    const discarded = r.discardedQuantity !== undefined ? r.discardedQuantity : leftover;
     weekdaySums[w] += sold;
     weekdayCounts[w] += 1;
-    totalPrep += r.quantityPrepared || 0;
-    totalLeftovers += r.leftoverQuantity || 0;
+    totalPrep += prep;
+    totalLeftovers += leftover;
+    totalDiscarded += discarded;
   });
 
   const totalObs = weekdayCounts.reduce((a, b) => a + b, 0);
@@ -92,14 +97,16 @@ const calculateBaselineForecast = (records, targetDates, safetyMargin = 5.0) => 
     rmse = Math.round(Math.sqrt(sumSqErr / testRecords.length) * 100) / 100;
   }
 
-  // Leftover percentage analysis for recommendation adjustments
+  // Actual discarded waste analysis for recommendation adjustments
+  const discardedWastePct = totalPrep > 0 ? (totalDiscarded / totalPrep) * 100 : 0;
   const leftoverPct = totalPrep > 0 ? (totalLeftovers / totalPrep) * 100 : 0;
   let effectiveSafetyMargin = safetyMargin;
-  let leftoverAdjustmentNote = '';
+  let wasteAdjustmentNote = '';
 
-  if (leftoverPct > 15.0) {
+  // Only adjust safety buffer downwards when sufficient historical records exist (>=3) and high waste is observed
+  if (n >= 3 && (discardedWastePct > 15.0 || leftoverPct > 15.0)) {
     effectiveSafetyMargin = Math.max(0, safetyMargin - 5.0);
-    leftoverAdjustmentNote = ` (Safety margin adjusted to ${effectiveSafetyMargin}% due to high recurring leftover rate of ${leftoverPct.toFixed(1)}%)`;
+    wasteAdjustmentNote = ` (Safety margin adjusted to ${effectiveSafetyMargin}% due to high recurring leftover rate of ${leftoverPct.toFixed(1)}% [actual discarded waste: ${discardedWastePct.toFixed(1)}%])`;
   }
 
   const dailyForecasts = targetDates.map((d) => {
@@ -112,7 +119,7 @@ const calculateBaselineForecast = (records, targetDates, safetyMargin = 5.0) => 
     if (predictedDemand === 0) {
       reason = `No historical sales demand recorded for ${weekdayNames[w]}s.`;
     } else {
-      reason = `Predicted demand of ${predictedDemand} portions based on historical ${weekdayNames[w]} average. Recommended preparation includes ${effectiveSafetyMargin}% safety margin (+${recommendedPreparation - predictedDemand} portions)${leftoverAdjustmentNote}.`;
+      reason = `Predicted demand of ${predictedDemand} portions based on historical ${weekdayNames[w]} average. Recommended preparation includes ${effectiveSafetyMargin}% safety margin (+${recommendedPreparation - predictedDemand} portions)${wasteAdjustmentNote}.`;
     }
 
     return {
@@ -130,6 +137,7 @@ const calculateBaselineForecast = (records, targetDates, safetyMargin = 5.0) => 
     mae,
     rmse,
     historicalLeftoverPercentage: Math.round(leftoverPct * 100) / 100,
+    historicalDiscardedPercentage: Math.round(discardedWastePct * 100) / 100,
     modelName: 'Chronological-Weekday-Average-Baseline-v1'
   };
 };

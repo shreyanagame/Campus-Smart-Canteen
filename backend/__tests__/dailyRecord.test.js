@@ -565,7 +565,7 @@ describe('Daily Canteen Records Module', () => {
           leftoverQuantity: 20,
           discardedQuantity: 20,
           retainedQuantity: 0,
-          disposalReason: 'Overprepared batch',
+          disposalReason: 'Over-prepared Batch',
           status: 'finalized'
         });
 
@@ -579,7 +579,7 @@ describe('Daily Canteen Records Module', () => {
       expect(res.body.data.discardedWastePercentage).toBe(40);
       expect(res.body.data.leftoverRate).toBe(40);
       expect(res.body.data.status).toBe('finalized');
-      expect(res.body.data.disposalReason).toBe('Overprepared batch');
+      expect(res.body.data.disposalReason).toBe('Over-prepared Batch');
     });
 
     test('TC-DISC-06: Partially resolved leftovers flagged as unresolved and draft', async () => {
@@ -640,7 +640,7 @@ describe('Daily Canteen Records Module', () => {
         .send({
           discardedQuantity: 8,
           retainedQuantity: 2,
-          disposalReason: 'Corrected audit count'
+          disposalReason: 'Other'
         });
 
       expect(updateRes.status).toBe(200);
@@ -650,8 +650,470 @@ describe('Daily Canteen Records Module', () => {
       expect(updateRes.body.data.unresolvedQuantity).toBe(0);
       // Discarded waste percentage updated to (8 / 50) * 100 = 16%
       expect(updateRes.body.data.discardedWastePercentage).toBe(16);
-      expect(updateRes.body.data.disposalReason).toBe('Corrected audit count');
+      expect(updateRes.body.data.disposalReason).toBe('Other');
+    });
+
+    test('TC-DISC-08: Accepts each of the 5 standardized disposal reasons', async () => {
+      const allowedReasons = [
+        'Over-prepared Batch',
+        'End of Day Spoilage',
+        'Cooking / Temperature Issue',
+        'Customer Plate Return',
+        'Other'
+      ];
+
+      for (let i = 0; i < allowedReasons.length; i++) {
+        const reason = allowedReasons[i];
+        const res = await request(app)
+          .post('/api/daily-records')
+          .set('Authorization', `Bearer ${staffToken}`)
+          .send({
+            date: `2026-10-2${i + 1}`,
+            foodItem: foodItemBId,
+            servingPeriod: 'Snacks',
+            quantityPrepared: 50,
+            quantitySold: 40,
+            leftoverQuantity: 10,
+            discardedQuantity: 10,
+            retainedQuantity: 0,
+            disposalReason: reason,
+            status: 'finalized'
+          });
+
+        expect(res.status).toBe(201);
+        expect(res.body.success).toBe(true);
+        expect(res.body.data.disposalReason).toBe(reason);
+      }
+    });
+
+    test('TC-DISC-09: Rejects invalid disposal reason on creation with 400 error', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-27',
+          foodItem: workflowItemId,
+          servingPeriod: 'Dinner',
+          quantityPrepared: 50,
+          quantitySold: 40,
+          leftoverQuantity: 10,
+          discardedQuantity: 5,
+          retainedQuantity: 5,
+          disposalReason: 'Random unapproved text'
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(JSON.stringify(res.body)).toContain('Disposal reason must be one of');
+    });
+
+    test('TC-DISC-10: Rejects invalid disposal reason on update with 400 error', async () => {
+      // Create valid record
+      const createRes = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-28',
+          foodItem: workflowItemId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 40,
+          quantitySold: 35,
+          leftoverQuantity: 5,
+          discardedQuantity: 5,
+          retainedQuantity: 0,
+          disposalReason: 'End of Day Spoilage'
+        });
+
+      expect(createRes.status).toBe(201);
+      const recId = createRes.body.data._id;
+
+      // Update with invalid disposal reason
+      const updateRes = await request(app)
+        .put(`/api/daily-records/${recId}`)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          disposalReason: 'Invalid reason not in enum'
+        });
+
+      expect(updateRes.status).toBe(400);
+      expect(updateRes.body.success).toBe(false);
+      expect(updateRes.body.message).toContain('Invalid disposal reason');
+    });
+
+    test('TC-DISC-11: Allows empty or omitted disposal reason when no discarded food is recorded', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-29',
+          foodItem: workflowItemId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 60,
+          quantitySold: 60,
+          leftoverQuantity: 0,
+          discardedQuantity: 0,
+          disposalReason: ''
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.disposalReason).toBe('');
+    });
+  });
+
+  describe('5. Three Food Quantity Fields & Food Waste Optimization Rules', () => {
+    test('TC-THREE-01: Creates record using only 3 fields with auto-calculated leftovers and waste %', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-30',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 100,
+          quantitySold: 75,
+          discardedQuantity: 15
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.quantityPrepared).toBe(100);
+      expect(res.body.data.quantitySold).toBe(75);
+      expect(res.body.data.discardedQuantity).toBe(15);
+      // Leftover quantity calculated automatically as prepared - sold (100 - 75 = 25)
+      expect(res.body.data.leftoverQuantity).toBe(25);
+      // Food waste % = (discarded / prepared) * 100 = (15 / 100) * 100 = 15%
+      // Leftovers (25) are NOT counted separately as additional waste
+      expect(res.body.data.wastePercentage).toBe(15);
+    });
+
+    test('TC-THREE-02: Zero discarded food calculates 0% waste even with unsold leftovers', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-10-31',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 80,
+          quantitySold: 60,
+          discardedQuantity: 0
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.quantityPrepared).toBe(80);
+      expect(res.body.data.quantitySold).toBe(60);
+      expect(res.body.data.leftoverQuantity).toBe(20); // 80 - 60
+      expect(res.body.data.discardedQuantity).toBe(0);
+      expect(res.body.data.wastePercentage).toBe(0);
+      expect(res.body.data.suggestion).toBe('Great! No leftover food recorded.');
+    });
+
+    test('TC-THREE-03: Rejects discardedQuantity exceeding prepared quantity', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-01',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 50,
+          quantitySold: 40,
+          discardedQuantity: 60
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(JSON.stringify(res.body)).toMatch(/exceed.*prepared/i);
+    });
+
+    test('TC-THREE-04: Rejects discardedQuantity exceeding calculated leftovers (prep - sold)', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-02',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 100,
+          quantitySold: 80,
+          discardedQuantity: 30 // leftover is 20, 30 > 20
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(JSON.stringify(res.body)).toMatch(/exceed.*leftover/i);
+    });
+
+    test('TC-THREE-05: Daily summary calculates waste % as (discarded / prepared) * 100 without double-counting leftovers', async () => {
+      // Create record 1 on test date 2026-11-05
+      await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-05',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 100,
+          quantitySold: 80,
+          discardedQuantity: 10
+        });
+
+      // Create record 2 on test date 2026-11-05
+      await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-05',
+          foodItem: foodItemBId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 50,
+          quantitySold: 40,
+          discardedQuantity: 0
+        });
+
+      const res = await request(app)
+        .get('/api/daily-records/summary/daily?date=2026-11-05')
+        .set('Authorization', `Bearer ${staffToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.summary.totalPrepared).toBe(150);
+      expect(res.body.summary.totalSold).toBe(120);
+      expect(res.body.summary.totalLeftovers).toBe(30); // (100 - 80) + (50 - 40)
+      expect(res.body.summary.totalDiscarded).toBe(10); // 10 + 0
+      // Food Waste % = (10 / 150) * 100 = 6.67%
+      expect(res.body.summary.wastePercentage).toBe(6.67);
+      // Leftovers (30) are reported separately and NOT counted as waste
+      expect(res.body.summary.leftoverPercentage).toBe(20);
+    });
+
+    test('TC-THREE-06: Updating record recalculates leftovers as (prep - sold) and waste % as (discarded / prep) * 100', async () => {
+      const createRes = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-06',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 100,
+          quantitySold: 90,
+          discardedQuantity: 5
+        });
+
+      const recordId = createRes.body.data._id;
+
+      const updateRes = await request(app)
+        .put(`/api/daily-records/${recordId}`)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          quantityPrepared: 120,
+          quantitySold: 100,
+          discardedQuantity: 15
+        });
+
+      expect(updateRes.status).toBe(200);
+      expect(updateRes.body.success).toBe(true);
+      expect(updateRes.body.data.quantityPrepared).toBe(120);
+      expect(updateRes.body.data.quantitySold).toBe(100);
+      // Leftover automatically recalculated: 120 - 100 = 20
+      expect(updateRes.body.data.leftoverQuantity).toBe(20);
+      expect(updateRes.body.data.discardedQuantity).toBe(15);
+      // Waste % = (15 / 120) * 100 = 12.5%
+      expect(updateRes.body.data.wastePercentage).toBe(12.5);
+    });
+
+    test('TC-AUTO-01: Prepared = 60, Sold = 55 automatically yields Discarded = 5 and Discard Rate = 8.33%', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-08',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 60,
+          quantitySold: 55,
+          discardedQuantity: 5 // 60 - 55 = 5
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.quantityPrepared).toBe(60);
+      expect(res.body.data.quantitySold).toBe(55);
+      expect(res.body.data.discardedQuantity).toBe(5);
+      // Discard Rate = (5 / 60) * 100 = 8.33%
+      expect(res.body.data.wastePercentage).toBe(8.33);
+    });
+
+    test('TC-AUTO-02: Rejects negative Prepared or Sold quantities', async () => {
+      const resPrep = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-09',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: -10,
+          quantitySold: 5
+        });
+
+      expect(resPrep.status).toBe(400);
+      expect(resPrep.body.success).toBe(false);
+
+      const resSold = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-09',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 50,
+          quantitySold: -5
+        });
+
+      expect(resSold.status).toBe(400);
+      expect(resSold.body.success).toBe(false);
+    });
+
+    test('TC-AUTO-03: Rejects Sold quantity exceeding Prepared quantity', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-10',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 50,
+          quantitySold: 60
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+      expect(JSON.stringify(res.body)).toMatch(/exceed.*prepared/i);
+    });
+  });
+
+  describe('6. Delete Daily Record Functionality & Summary Recalculation', () => {
+    test('TC-DEL-01: Deleting a trial daily record completely removes it from database and recalculates daily totals', async () => {
+      const deleteTestDate = '2026-11-15';
+
+      // 1. Create entry 1 (Item A): 50 prepared, 45 sold -> 5 discarded
+      const entry1Res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: deleteTestDate,
+          foodItem: foodItemAId,
+          servingPeriod: 'Breakfast',
+          quantityPrepared: 50,
+          quantitySold: 45,
+          discardedQuantity: 5
+        });
+      expect(entry1Res.status).toBe(201);
+      const entry1Id = entry1Res.body.data._id;
+
+      // 2. Create entry 2 (Item B - trial entry): 40 prepared, 35 sold -> 5 discarded
+      const entry2Res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: deleteTestDate,
+          foodItem: foodItemBId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 40,
+          quantitySold: 35,
+          discardedQuantity: 5
+        });
+      expect(entry2Res.status).toBe(201);
+      const entry2Id = entry2Res.body.data._id;
+
+      // Check daily summary before deletion: Prepared = 90, Sold = 80, Discarded = 10 (11.11%)
+      const summaryBefore = await request(app)
+        .get(`/api/daily-records/summary/daily?date=${deleteTestDate}`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(summaryBefore.status).toBe(200);
+      expect(summaryBefore.body.summary.totalPrepared).toBe(90);
+      expect(summaryBefore.body.summary.totalSold).toBe(80);
+      expect(summaryBefore.body.summary.totalDiscarded).toBe(10);
+      expect(summaryBefore.body.records).toHaveLength(2);
+
+      // 3. Delete trial entry 2
+      const deleteRes = await request(app)
+        .delete(`/api/daily-records/${entry2Id}`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(deleteRes.status).toBe(200);
+      expect(deleteRes.body.success).toBe(true);
+      expect(deleteRes.body.message).toMatch(/deleted successfully/i);
+
+      // 4. Verify entry 2 is deleted from MongoDB (GET by ID returns 404)
+      const fetchDeleted = await request(app)
+        .get(`/api/daily-records/${entry2Id}`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(fetchDeleted.status).toBe(404);
+
+      // 5. Daily summary after deletion recalculates: Prepared = 50, Sold = 45, Discarded = 5 (10%)
+      const summaryAfter = await request(app)
+        .get(`/api/daily-records/summary/daily?date=${deleteTestDate}`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(summaryAfter.status).toBe(200);
+      expect(summaryAfter.body.summary.totalPrepared).toBe(50);
+      expect(summaryAfter.body.summary.totalSold).toBe(45);
+      expect(summaryAfter.body.summary.totalDiscarded).toBe(5);
+      expect(summaryAfter.body.summary.discardedWastePercentage).toBe(10);
+      expect(summaryAfter.body.records).toHaveLength(1);
+      expect(summaryAfter.body.records[0]._id).toBe(entry1Id);
+    });
+
+    test('TC-DEL-02: Enforces authorization rules - unauthorized student cannot delete records', async () => {
+      // Create a test record
+      const entryRes = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-16',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 20,
+          quantitySold: 18,
+          discardedQuantity: 2
+        });
+      const recordId = entryRes.body.data._id;
+
+      // Student token should receive 403 Forbidden
+      const studentDelRes = await request(app)
+        .delete(`/api/daily-records/${recordId}`)
+        .set('Authorization', `Bearer ${studentToken}`);
+      expect(studentDelRes.status).toBe(403);
+
+      // Unauthenticated request should receive 401 Unauthorized
+      const noAuthRes = await request(app)
+        .delete(`/api/daily-records/${recordId}`);
+      expect(noAuthRes.status).toBe(401);
+
+      // Admin CAN delete
+      const adminDelRes = await request(app)
+        .delete(`/api/daily-records/${recordId}`)
+        .set('Authorization', `Bearer ${adminToken}`);
+      expect(adminDelRes.status).toBe(200);
+      expect(adminDelRes.body.success).toBe(true);
+    });
+
+    test('TC-DEL-03: Returns 404 for non-existent daily record and 400 for invalid ID format', async () => {
+      const nonExistentId = new mongoose.Types.ObjectId();
+      const notFoundRes = await request(app)
+        .delete(`/api/daily-records/${nonExistentId}`)
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(notFoundRes.status).toBe(404);
+      expect(notFoundRes.body.success).toBe(false);
+
+      const invalidIdRes = await request(app)
+        .delete('/api/daily-records/invalid-record-id-123')
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(invalidIdRes.status).toBe(400);
+      expect(invalidIdRes.body.success).toBe(false);
     });
   });
 });
+
 

@@ -53,7 +53,7 @@ const getOverview = async (req, res, next) => {
     records.forEach((r) => {
       totalPrepared += r.quantityPrepared || 0;
       totalSold += r.quantitySold || 0;
-      totalLeftovers += r.leftoverQuantity || 0;
+      totalLeftovers += (r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, (r.quantityPrepared || 0) - (r.quantitySold || 0)));
       totalDiscarded += r.discardedQuantity || 0;
       totalRetained += r.retainedQuantity || 0;
       const unres = r.unresolvedQuantity !== undefined
@@ -165,7 +165,7 @@ const getItemWiseAnalytics = async (req, res, next) => {
       const agg = itemAggregates.get(itemId);
       agg.totalPrepared += r.quantityPrepared || 0;
       agg.totalSold += r.quantitySold || 0;
-      agg.totalLeftovers += r.leftoverQuantity || 0;
+      agg.totalLeftovers += (r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, (r.quantityPrepared || 0) - (r.quantitySold || 0)));
       agg.totalDiscarded += r.discardedQuantity || 0;
       agg.totalRetained += r.retainedQuantity || 0;
       const unres = r.unresolvedQuantity !== undefined
@@ -260,7 +260,7 @@ const getTrends = async (req, res, next) => {
       const point = timelineMap.get(key);
       point.totalPrepared += r.quantityPrepared || 0;
       point.totalSold += r.quantitySold || 0;
-      point.totalLeftovers += r.leftoverQuantity || 0;
+      point.totalLeftovers += (r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, (r.quantityPrepared || 0) - (r.quantitySold || 0)));
       point.totalDiscarded += r.discardedQuantity || 0;
       point.totalRetained += r.retainedQuantity || 0;
       const unres = r.unresolvedQuantity !== undefined
@@ -339,7 +339,7 @@ const getMostWastedItems = async (req, res, next) => {
       const item = itemMap.get(itemId);
       item.totalPrepared += r.quantityPrepared || 0;
       item.totalSold += r.quantitySold || 0;
-      item.totalLeftovers += r.leftoverQuantity || 0;
+      item.totalLeftovers += (r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, (r.quantityPrepared || 0) - (r.quantitySold || 0)));
       item.totalDiscarded += r.discardedQuantity || 0;
       item.totalRetained += r.retainedQuantity || 0;
       const unres = r.unresolvedQuantity !== undefined
@@ -443,7 +443,7 @@ const getWeeklyScorecard = async (req, res, next) => {
       records.forEach((r) => {
         totalPrepared += r.quantityPrepared || 0;
         totalSold += r.quantitySold || 0;
-        totalLeftovers += r.leftoverQuantity || 0;
+        totalLeftovers += (r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, (r.quantityPrepared || 0) - (r.quantitySold || 0)));
         totalDiscarded += r.discardedQuantity || 0;
         totalRetained += r.retainedQuantity || 0;
         const unres = r.unresolvedQuantity !== undefined
@@ -547,6 +547,11 @@ const getWeeklyScorecard = async (req, res, next) => {
         reductionPercentage,
         differenceDiscarded,
         rateDifference: Number((currentWeek.discardedWasteRate - previousWeek.discardedWasteRate).toFixed(1)),
+        previousWastePercentage: previousWeek.discardedWasteRate,
+        currentWastePercentage: currentWeek.discardedWasteRate,
+        observedTrend: currentWeek.discardedWasteRate < previousWeek.discardedWasteRate
+          ? 'improved'
+          : (currentWeek.discardedWasteRate > previousWeek.discardedWasteRate ? 'worsened' : 'unchanged'),
         message,
         currentWeek,
         previousWeek
@@ -590,6 +595,7 @@ const getItemAccountability = async (req, res, next) => {
         totalDiscarded: 0,
         totalRetained: 0,
         totalUnresolved: 0,
+        highWasteDaysCount: 0,
         disposalReasonsMap: {},
         datesRecorded: []
       });
@@ -612,6 +618,7 @@ const getItemAccountability = async (req, res, next) => {
           totalDiscarded: 0,
           totalRetained: 0,
           totalUnresolved: 0,
+          highWasteDaysCount: 0,
           disposalReasonsMap: {},
           datesRecorded: []
         });
@@ -619,15 +626,22 @@ const getItemAccountability = async (req, res, next) => {
 
       const item = itemMap.get(id);
       item.recordCount++;
-      item.totalPrepared += r.quantityPrepared || 0;
+      const prep = r.quantityPrepared || 0;
+      const discarded = r.discardedQuantity || 0;
+      item.totalPrepared += prep;
       item.totalSold += r.quantitySold || 0;
-      item.totalLeftovers += r.leftoverQuantity || 0;
-      item.totalDiscarded += r.discardedQuantity || 0;
+      item.totalLeftovers += (r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, prep - (r.quantitySold || 0)));
+      item.totalDiscarded += discarded;
       item.totalRetained += r.retainedQuantity || 0;
       const unres = r.unresolvedQuantity !== undefined
         ? r.unresolvedQuantity
         : Math.max(0, (r.leftoverQuantity || 0) - ((r.discardedQuantity || 0) + (r.retainedQuantity || 0)));
       item.totalUnresolved += unres;
+
+      const dayDiscardRate = prep > 0 ? (discarded / prep) * 100 : 0;
+      if (dayDiscardRate >= 20 || discarded >= 10) {
+        item.highWasteDaysCount = (item.highWasteDaysCount || 0) + 1;
+      }
 
       if (r.disposalReason) {
         item.disposalReasonsMap[r.disposalReason] = (item.disposalReasonsMap[r.disposalReason] || 0) + 1;
@@ -654,30 +668,51 @@ const getItemAccountability = async (req, res, next) => {
 
         const topReason = disposalReasons.length > 0 ? disposalReasons[0].reason : '';
 
-        // Accountability Level
+        const highWasteDaysCount = item.highWasteDaysCount || 0;
+        const averageDailyDemand = item.recordCount > 0
+          ? Math.round((item.totalSold / item.recordCount) * 10) / 10
+          : 0;
+        const averageDailyPrepared = item.recordCount > 0
+          ? Math.round((item.totalPrepared / item.recordCount) * 10) / 10
+          : 0;
+        const averageDailyDiscarded = item.recordCount > 0
+          ? Math.round((item.totalDiscarded / item.recordCount) * 10) / 10
+          : 0;
+
+        const isDataSufficient = item.recordCount >= 3;
+        const isRecurringHighWaste = isDataSufficient && (highWasteDaysCount >= 2 || discardedWasteRate >= 20 || item.totalDiscarded >= 15);
+
+        // Suggested preparation adjustment: cap preparation at actual demand + 5% buffer, reduce excess
+        const suggestedPreparationCap = Math.round(averageDailyDemand * 1.05);
+        const suggestedReductionPortions = Math.max(0, Math.round(averageDailyPrepared - suggestedPreparationCap));
+        const suggestedReductionPercentage = averageDailyPrepared > 0
+          ? Math.min(100, Math.round((suggestedReductionPortions / averageDailyPrepared) * 100))
+          : 0;
+
         let accountabilityStatus = 'OPTIMAL';
-        if (discardedWasteRate >= 20 || item.totalDiscarded >= 15) {
+        let recommendation = 'Observed discarded food waste is within normal operational targets.';
+
+        if (!isDataSufficient) {
+          accountabilityStatus = 'INSUFFICIENT_DATA';
+          recommendation = `Insufficient historical data (${item.recordCount}/3 records). A minimum of 3 recorded days is required to evaluate recurring waste patterns and generate preparation suggestions.`;
+        } else if (isRecurringHighWaste) {
           accountabilityStatus = 'HIGH_WASTE';
+          if (topReason.toLowerCase().includes('overprepare') || topReason.toLowerCase().includes('over-prepare') || topReason.toLowerCase().includes('surplus')) {
+            recommendation = `Consistently overprepared (${item.totalDiscarded} discarded portions across ${item.recordCount} days, ${highWasteDaysCount} high-waste day(s)). Actual daily demand averages ${averageDailyDemand} portions vs ${averageDailyPrepared} prepared. Recommend reducing preparation quantity by ${suggestedReductionPortions} portions (~${suggestedReductionPercentage}%) to cap daily preparation at ${suggestedPreparationCap} portions.`;
+          } else if (topReason.toLowerCase().includes('spoil') || topReason.toLowerCase().includes('expire')) {
+            recommendation = `High spoilage discard rate (${item.totalDiscarded} portions). Actual demand averages ${averageDailyDemand} portions. Suggest reviewing batch storage temperature and ingredient turnover.`;
+          } else {
+            recommendation = `Recurring high actual discarded waste rate (${discardedWasteRate}%). Actual demand averages ${averageDailyDemand} portions vs ${averageDailyPrepared} prepared. Recommend reducing preparation quantity by ${suggestedReductionPortions} portions (~${suggestedReductionPercentage}%) to cap daily preparation at ${suggestedPreparationCap} portions.`;
+          }
         } else if (leftoverRate >= 20 && discardedWasteRate < 20) {
           accountabilityStatus = 'MODERATE_SURPLUS';
+          recommendation = `High surplus leftovers (${leftoverRate}%) with low discards. Food is being retained; actual demand averages ${averageDailyDemand} portions. Review portion sizing and batch timing.`;
         } else if (discardedWasteRate > 0) {
           accountabilityStatus = 'LOW_WASTE';
-        }
-
-        // Rule-based Recommendation
-        let recommendation = 'Discarded food waste is within normal operational targets.';
-        if (accountabilityStatus === 'HIGH_WASTE') {
-          if (topReason.toLowerCase().includes('overprepare') || topReason.toLowerCase().includes('surplus')) {
-            recommendation = `Consistently overprepared (${item.totalDiscarded} discarded portions). Recommend reducing preparation quantity by 15-20% for upcoming serving periods.`;
-          } else if (topReason.toLowerCase().includes('spoil') || topReason.toLowerCase().includes('expire')) {
-            recommendation = `High spoilage discard rate. Suggest reviewing batch storage temperature and ingredient turnover.`;
-          } else {
-            recommendation = `High actual discarded waste rate (${discardedWasteRate}%). Recommend logging a Waste Reduction Action to adjust batch portions.`;
-          }
-        } else if (accountabilityStatus === 'MODERATE_SURPLUS') {
-          recommendation = `High surplus leftovers (${leftoverRate}%) with low discards. Staff are retaining food; review portion demand and batch preparation schedule.`;
-        } else if (item.totalSold === item.totalPrepared && item.totalPrepared > 0 && discardedWasteRate === 0) {
-          recommendation = `Frequently sells out with zero discards. Cautiously maintain preparation count.`;
+          recommendation = `Low discarded waste (${discardedWasteRate}%). Average daily demand is ${averageDailyDemand} portions. Current preparation is well-aligned with demand.`;
+        } else if (item.totalSold === item.totalPrepared && item.totalPrepared > 0) {
+          accountabilityStatus = 'OPTIMAL';
+          recommendation = `Frequently sells out with zero discards. Cautiously maintain preparation count around ${averageDailyPrepared} portions.`;
         }
 
         return {
@@ -696,6 +731,14 @@ const getItemAccountability = async (req, res, next) => {
           discardedWasteRate,
           leftoverRate,
           accountabilityStatus,
+          isDataSufficient,
+          highWasteDaysCount,
+          averageDailyDemand,
+          averageDailyPrepared,
+          averageDailyDiscarded,
+          suggestedReductionPortions,
+          suggestedReductionPercentage,
+          suggestedPreparationCap,
           disposalReasons,
           recommendation
         };
