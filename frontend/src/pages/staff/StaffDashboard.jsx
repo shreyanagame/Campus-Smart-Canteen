@@ -41,14 +41,13 @@ const StaffDashboard = () => {
   const [foodItems, setFoodItems] = useState([]);
   const [loadingItems, setLoadingItems] = useState(false);
 
-  // Food Waste Record Entry Form State
+  // Food Waste Record Entry Form State (Only 3 Quantity Fields: Prepared, Sold, Discarded)
   const [recordDate, setRecordDate] = useState(new Date().toISOString().split('T')[0]);
   const [servingPeriod, setServingPeriod] = useState('Lunch');
   const [selectedFoodItem, setSelectedFoodItem] = useState('');
   const [quantityPrepared, setQuantityPrepared] = useState('');
-  const [leftoverQuantity, setLeftoverQuantity] = useState('');
+  const [quantitySold, setQuantitySold] = useState('');
   const [discardedQuantity, setDiscardedQuantity] = useState('0');
-  const [retainedQuantity, setRetainedQuantity] = useState('0');
   const [disposalReason, setDisposalReason] = useState('');
   const [recordStatus, setRecordStatus] = useState('draft');
   const [notes, setNotes] = useState('');
@@ -107,9 +106,8 @@ const StaffDashboard = () => {
   const [editRecordModalItem, setEditRecordModalItem] = useState(null);
   const [editRecordPeriod, setEditRecordPeriod] = useState('Lunch');
   const [editRecordPrep, setEditRecordPrep] = useState('');
-  const [editRecordLeftover, setEditRecordLeftover] = useState('');
+  const [editRecordSold, setEditRecordSold] = useState('');
   const [editRecordDiscarded, setEditRecordDiscarded] = useState('0');
-  const [editRecordRetained, setEditRecordRetained] = useState('0');
   const [editRecordReason, setEditRecordReason] = useState('');
   const [editRecordStatus, setEditRecordStatus] = useState('draft');
   const [editRecordNotes, setEditRecordNotes] = useState('');
@@ -195,46 +193,34 @@ const StaffDashboard = () => {
   };
 
   // Rule-based waste suggestion helper prioritizing actual discarded waste
-  const getWasteRuleSuggestion = (discardedRate, leftoverRate, unresolved) => {
-    if (unresolved > 0) {
-      return `Missing disposal details: ${unresolved} portion(s) are unresolved. Record discarded and retained portions to finalize.`;
+  const getWasteRuleSuggestion = (wasteRate) => {
+    const rate = parseFloat(wasteRate) || 0;
+    if (rate >= 20) {
+      return 'High food waste. Consider preparing fewer portions next time.';
     }
-    const dRate = parseFloat(discardedRate) || 0;
-    const lRate = parseFloat(leftoverRate) || 0;
-    if (dRate >= 20) {
-      return 'High actual discarded waste. Consider reducing preparation for the next comparable serving period.';
-    }
-    if (lRate >= 20 && dRate < 20) {
-      return 'High leftovers with low discarded waste. Review safe storage, reuse practices, and preparation timing.';
-    }
-    if (dRate > 0) {
+    if (rate > 0) {
       return 'Some food was discarded. Review portion sizes and kitchen handling.';
     }
     return 'Great! No food discarded.';
   };
 
-  // Live calculations for simplified food waste optimization
+  // Live calculations for simplified food waste optimization (Only 3 fields)
   const prepNum = quantityPrepared === '' ? NaN : parseInt(quantityPrepared, 10);
-  const leftoverNum = leftoverQuantity === '' ? NaN : parseInt(leftoverQuantity, 10);
+  const soldNum = quantitySold === '' ? NaN : parseInt(quantitySold, 10);
   const discardedNum = discardedQuantity === '' ? 0 : parseInt(discardedQuantity, 10);
-  const retainedNum = retainedQuantity === '' ? 0 : parseInt(retainedQuantity, 10);
 
-  const hasValidInputs = !isNaN(prepNum) && prepNum >= 0 && !isNaN(leftoverNum) && leftoverNum >= 0 && !isNaN(discardedNum) && discardedNum >= 0 && !isNaN(retainedNum) && retainedNum >= 0;
-  const isLeftoverExceeding = hasValidInputs && leftoverNum > prepNum;
-  const isReconciliationExceeded = hasValidInputs && (discardedNum + retainedNum) > leftoverNum;
-  const calculatedSold = hasValidInputs && !isLeftoverExceeding ? prepNum - leftoverNum : 0;
-  const calculatedUnresolved = hasValidInputs && !isLeftoverExceeding && !isReconciliationExceeded
-    ? Math.max(0, leftoverNum - (discardedNum + retainedNum))
-    : 0;
+  const hasValidInputs = !isNaN(prepNum) && prepNum >= 0 && !isNaN(soldNum) && soldNum >= 0 && !isNaN(discardedNum) && discardedNum >= 0;
+  const isSoldExceeding = hasValidInputs && soldNum > prepNum;
+  const calculatedLeftovers = hasValidInputs && !isSoldExceeding ? prepNum - soldNum : 0;
+  const isDiscardedExceedingLeftovers = hasValidInputs && !isSoldExceeding && discardedNum > calculatedLeftovers;
+  const isDiscardedExceedingPrep = hasValidInputs && discardedNum > prepNum;
 
-  const calculatedDiscardedWastePct = hasValidInputs && prepNum > 0 && !isLeftoverExceeding
+  // Food Waste % = (Quantity Discarded / Quantity Prepared) * 100
+  const calculatedFoodWastePct = hasValidInputs && prepNum > 0 && !isSoldExceeding && !isDiscardedExceedingPrep
     ? ((discardedNum / prepNum) * 100).toFixed(1)
     : '0.0';
-  const calculatedLeftoverPct = hasValidInputs && prepNum > 0 && !isLeftoverExceeding
-    ? ((leftoverNum / prepNum) * 100).toFixed(1)
-    : '0.0';
-  const liveSuggestion = hasValidInputs && !isLeftoverExceeding && !isReconciliationExceeded
-    ? getWasteRuleSuggestion(calculatedDiscardedWastePct, calculatedLeftoverPct, calculatedUnresolved)
+  const liveSuggestion = hasValidInputs && !isSoldExceeding && !isDiscardedExceedingLeftovers && !isDiscardedExceedingPrep
+    ? getWasteRuleSuggestion(calculatedFoodWastePct)
     : '';
 
   // Handle Daily Record Submission
@@ -253,13 +239,13 @@ const StaffDashboard = () => {
       return;
     }
 
-    if (isNaN(leftoverNum) || leftoverNum < 0) {
-      setFormError('Leftover quantity must be a non-negative integer.');
+    if (isNaN(soldNum) || soldNum < 0) {
+      setFormError('Sold quantity must be a non-negative integer.');
       return;
     }
 
-    if (leftoverNum > prepNum) {
-      setFormError(`Leftover quantity (${leftoverNum}) cannot exceed prepared quantity (${prepNum}).`);
+    if (soldNum > prepNum) {
+      setFormError(`Sold quantity (${soldNum}) cannot exceed prepared quantity (${prepNum}).`);
       return;
     }
 
@@ -268,13 +254,13 @@ const StaffDashboard = () => {
       return;
     }
 
-    if (isNaN(retainedNum) || retainedNum < 0) {
-      setFormError('Retained quantity must be a non-negative integer.');
+    if (discardedNum > prepNum) {
+      setFormError(`Discarded quantity (${discardedNum}) cannot exceed prepared quantity (${prepNum}).`);
       return;
     }
 
-    if (isReconciliationExceeded) {
-      setFormError(`Combined discarded (${discardedNum}) and retained (${retainedNum}) portions cannot exceed closing leftovers (${leftoverNum}).`);
+    if (discardedNum > calculatedLeftovers) {
+      setFormError(`Discarded quantity (${discardedNum}) cannot exceed unsold quantity (${calculatedLeftovers}).`);
       return;
     }
 
@@ -285,9 +271,8 @@ const StaffDashboard = () => {
         foodItem: selectedFoodItem,
         servingPeriod,
         quantityPrepared: prepNum,
-        leftoverQuantity: leftoverNum,
+        quantitySold: soldNum,
         discardedQuantity: discardedNum,
-        retainedQuantity: retainedNum,
         disposalReason,
         status: recordStatus,
         notes
@@ -295,11 +280,10 @@ const StaffDashboard = () => {
 
       const res = await dailyRecordService.create(payload);
       if (res.success) {
-        setFormSuccess(`Food record saved successfully! Discarded Waste: ${calculatedDiscardedWastePct}%, Leftovers: ${calculatedLeftoverPct}% — Status: ${recordStatus === 'finalized' ? 'Finalized' : 'Draft'}`);
+        setFormSuccess(`Food record saved successfully! Food Waste: ${calculatedFoodWastePct}% — Status: ${recordStatus === 'finalized' ? 'Finalized' : 'Draft'}`);
         setQuantityPrepared('');
-        setLeftoverQuantity('');
+        setQuantitySold('');
         setDiscardedQuantity('0');
-        setRetainedQuantity('0');
         setDisposalReason('');
         setRecordStatus('draft');
         setNotes('');
@@ -456,37 +440,38 @@ const StaffDashboard = () => {
     setEditRecordModalItem(record);
     setEditRecordPeriod(record.servingPeriod || 'Lunch');
     setEditRecordPrep(record.quantityPrepared !== undefined ? record.quantityPrepared.toString() : '0');
-    setEditRecordLeftover(record.leftoverQuantity !== undefined ? record.leftoverQuantity.toString() : '0');
-    setEditRecordDiscarded(record.discardedQuantity !== undefined ? record.discardedQuantity.toString() : '0');
-    setEditRecordRetained(record.retainedQuantity !== undefined ? record.retainedQuantity.toString() : '0');
+    const calculatedSold = record.quantitySold !== undefined
+      ? record.quantitySold
+      : Math.max(0, (record.quantityPrepared || 0) - (record.leftoverQuantity || 0));
+    setEditRecordSold(calculatedSold.toString());
+    setEditRecordDiscarded((record.discardedQuantity || 0).toString());
     setEditRecordReason(record.disposalReason || '');
     setEditRecordStatus(record.status || 'draft');
     setEditRecordNotes(record.notes || '');
     setEditRecordError('');
   };
 
-  // Save Food Waste Record Edits
+  // Save Food Waste Record Edits (Only 3 Quantity Fields)
   const handleSaveEditRecord = async (e) => {
     e.preventDefault();
     setEditRecordError('');
 
     const prep = parseInt(editRecordPrep, 10);
-    const leftovers = parseInt(editRecordLeftover, 10);
+    const sold = parseInt(editRecordSold, 10);
     const discarded = parseInt(editRecordDiscarded, 10) || 0;
-    const retained = parseInt(editRecordRetained, 10) || 0;
 
     if (isNaN(prep) || prep < 0) {
       setEditRecordError('Prepared quantity must be a non-negative number.');
       return;
     }
 
-    if (isNaN(leftovers) || leftovers < 0) {
-      setEditRecordError('Leftover quantity must be a non-negative number.');
+    if (isNaN(sold) || sold < 0) {
+      setEditRecordError('Sold quantity must be a non-negative number.');
       return;
     }
 
-    if (leftovers > prep) {
-      setEditRecordError(`Leftover quantity (${leftovers}) cannot exceed prepared quantity (${prep}).`);
+    if (sold > prep) {
+      setEditRecordError(`Sold quantity (${sold}) cannot exceed prepared quantity (${prep}).`);
       return;
     }
 
@@ -495,13 +480,14 @@ const StaffDashboard = () => {
       return;
     }
 
-    if (isNaN(retained) || retained < 0) {
-      setEditRecordError('Retained quantity must be a non-negative number.');
+    if (discarded > prep) {
+      setEditRecordError(`Discarded quantity (${discarded}) cannot exceed prepared quantity (${prep}).`);
       return;
     }
 
-    if (discarded + retained > leftovers) {
-      setEditRecordError(`Discarded (${discarded}) and retained (${retained}) portions combined cannot exceed closing leftovers (${leftovers}).`);
+    const leftovers = prep - sold;
+    if (discarded > leftovers) {
+      setEditRecordError(`Discarded quantity (${discarded}) cannot exceed unsold quantity (${leftovers}).`);
       return;
     }
 
@@ -510,9 +496,8 @@ const StaffDashboard = () => {
       const res = await dailyRecordService.update(editRecordModalItem._id, {
         servingPeriod: editRecordPeriod,
         quantityPrepared: prep,
-        leftoverQuantity: leftovers,
+        quantitySold: sold,
         discardedQuantity: discarded,
-        retainedQuantity: retained,
         disposalReason: editRecordReason,
         status: editRecordStatus,
         notes: editRecordNotes
@@ -588,7 +573,7 @@ const StaffDashboard = () => {
           </div>
           <h1 style={{ fontSize: '2rem' }}>Kitchen & Daily Operations Dashboard</h1>
           <p style={{ color: 'var(--text-muted)' }}>
-            Log daily food preparation and end-of-day leftovers, track waste percentages with rule-based suggestions, review historical records, and manage canteen menu items.
+            Log daily food preparation, sales, and discarded waste, track waste percentages with rule-based suggestions, review historical records, and manage canteen menu items.
           </p>
         </div>
 
@@ -716,8 +701,8 @@ const StaffDashboard = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                <div className="form-group">
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Quantity Prepared *</label>
                   <input
                     type="number"
@@ -729,32 +714,31 @@ const StaffDashboard = () => {
                     required
                   />
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                    Total portions cooked/prepped for this session
+                    Total portions prepared
                   </span>
                 </div>
 
-                <div className="form-group">
-                  <label className="form-label">Leftover Quantity (at closing) *</label>
+                <div className="form-group" style={{ marginBottom: 0 }}>
+                  <label className="form-label" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
+                    Quantity Sold *
+                  </label>
                   <input
                     type="number"
                     min="0"
                     className="form-input"
-                    placeholder="e.g. 15"
-                    value={leftoverQuantity}
-                    onChange={(e) => setLeftoverQuantity(e.target.value)}
+                    placeholder="e.g. 85"
+                    value={quantitySold}
+                    onChange={(e) => setQuantitySold(e.target.value)}
                     required
                   />
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                    Portions unsold at closing (Prepared − Sold)
+                    Portions sold / served
                   </span>
                 </div>
-              </div>
 
-              {/* End of Period Reconciliation: Discarded vs Retained */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', background: 'var(--bg-elevated)', padding: '1rem', borderRadius: 'var(--radius-md)', marginBottom: '1rem', border: '1px solid var(--border-subtle)' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label" style={{ color: 'var(--color-accent-rose)', fontWeight: 600 }}>
-                    Portions Actually Discarded
+                    Quantity Discarded *
                   </label>
                   <input
                     type="number"
@@ -763,26 +747,10 @@ const StaffDashboard = () => {
                     placeholder="0"
                     value={discardedQuantity}
                     onChange={(e) => setDiscardedQuantity(e.target.value)}
+                    required
                   />
                   <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                    Portions thrown away / food waste
-                  </span>
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                    Portions Retained / Reused
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    className="form-input"
-                    placeholder="0"
-                    value={retainedQuantity}
-                    onChange={(e) => setRetainedQuantity(e.target.value)}
-                  />
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                    Safely chilled or repurposed
+                    Portions discarded / waste
                   </span>
                 </div>
               </div>
@@ -796,12 +764,11 @@ const StaffDashboard = () => {
                     onChange={(e) => setDisposalReason(e.target.value)}
                   >
                     <option value="">None / Not Discarded</option>
-                    <option value="Overprepared">Overprepared / Demand Drop</option>
-                    <option value="Spoiled / Expired">Spoiled / Expired</option>
-                    <option value="Cooking / Burn Defect">Cooking / Burn Defect</option>
-                    <option value="Customer Plate Waste">Customer Plate Waste</option>
-                    <option value="Improper Storage">Improper Storage</option>
-                    <option value="Other">Other Reason</option>
+                    <option value="Over-prepared Batch">Over-prepared Batch</option>
+                    <option value="End of Day Spoilage">End of Day Spoilage</option>
+                    <option value="Cooking / Temperature Issue">Cooking / Temperature Issue</option>
+                    <option value="Customer Plate Return">Customer Plate Return</option>
+                    <option value="Other">Other</option>
                   </select>
                 </div>
 
@@ -818,70 +785,53 @@ const StaffDashboard = () => {
                 </div>
               </div>
 
-              {/* Real-time Food Waste Calculations & Reconciliation */}
+              {/* Real-time Food Waste Calculations (Food Waste % = Discarded / Prepared * 100) */}
               {hasValidInputs && (
                 <div style={{ background: 'var(--bg-elevated)', padding: '1rem', borderRadius: 'var(--radius-md)', marginBottom: '1.25rem', border: '1px solid var(--border-subtle)' }}>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
                     <div style={{ fontSize: '0.85rem' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Sold / Consumed: </span>
-                      <strong style={{ color: 'var(--color-primary)' }}>{calculatedSold} portion(s)</strong>
+                      <span style={{ color: 'var(--text-muted)' }}>Sold: </span>
+                      <strong style={{ color: 'var(--color-primary)' }}>{soldNum} portion(s)</strong>
                     </div>
                     <div style={{ fontSize: '0.85rem' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Closing Leftovers: </span>
-                      <strong style={{ color: 'var(--color-accent-amber)' }}>{leftoverNum} ({calculatedLeftoverPct}%)</strong>
-                    </div>
-                    <div style={{ fontSize: '0.85rem' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Actual Discarded Waste: </span>
-                      <strong style={{ color: parseFloat(calculatedDiscardedWastePct) >= 20 ? 'var(--color-accent-rose)' : 'var(--text-main)' }}>
-                        {discardedNum} ({calculatedDiscardedWastePct}%)
-                      </strong>
-                    </div>
-                    <div style={{ fontSize: '0.85rem' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>Unresolved Leftovers: </span>
-                      <strong style={{ color: calculatedUnresolved > 0 ? 'var(--color-accent-amber)' : 'var(--color-accent-emerald)' }}>
-                        {calculatedUnresolved} portion(s)
+                      <span style={{ color: 'var(--text-muted)' }}>Food Waste %: </span>
+                      <strong style={{ color: parseFloat(calculatedFoodWastePct) >= 20 ? 'var(--color-accent-rose)' : 'var(--text-main)' }}>
+                        {discardedNum} ({calculatedFoodWastePct}%)
                       </strong>
                     </div>
                   </div>
 
-                  {isLeftoverExceeding ? (
+                  {isSoldExceeding ? (
                     <div className="alert alert-error" style={{ marginTop: '0.5rem', padding: '0.5rem 0.75rem' }}>
                       <AlertCircle size={16} />
-                      <span>Leftover quantity cannot exceed prepared quantity ({prepNum}).</span>
+                      <span>Sold quantity ({soldNum}) cannot exceed prepared quantity ({prepNum}).</span>
                     </div>
-                  ) : isReconciliationExceeded ? (
+                  ) : isDiscardedExceedingPrep ? (
                     <div className="alert alert-error" style={{ marginTop: '0.5rem', padding: '0.5rem 0.75rem' }}>
                       <AlertCircle size={16} />
-                      <span>Discarded ({discardedNum}) and retained ({retainedNum}) combined cannot exceed leftovers ({leftoverNum}).</span>
+                      <span>Discarded quantity ({discardedNum}) cannot exceed prepared quantity ({prepNum}).</span>
                     </div>
-                  ) : calculatedUnresolved > 0 ? (
-                    <div style={{ background: 'rgba(245, 158, 11, 0.12)', border: '1px solid rgba(245, 158, 11, 0.3)', color: 'var(--color-accent-amber)', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <AlertTriangle size={16} />
-                      <span><strong>Reconciliation notice:</strong> {calculatedUnresolved} leftover portions are unresolved. Record discarded and retained portions to finalize this session.</span>
+                  ) : isDiscardedExceedingLeftovers ? (
+                    <div className="alert alert-error" style={{ marginTop: '0.5rem', padding: '0.5rem 0.75rem' }}>
+                      <AlertCircle size={16} />
+                      <span>Discarded quantity ({discardedNum}) cannot exceed unsold quantity ({calculatedLeftovers}).</span>
                     </div>
-                  ) : (
-                    <div style={{ background: 'rgba(16, 185, 129, 0.12)', border: '1px solid rgba(16, 185, 129, 0.3)', color: 'var(--color-accent-emerald)', padding: '0.5rem 0.75rem', borderRadius: 'var(--radius-sm)', fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                      <CheckCircle2 size={16} />
-                      <span><strong>Reconciled:</strong> All {leftoverNum} leftover portion(s) are accounted for ({discardedNum} discarded, {retainedNum} retained/reused).</span>
-                    </div>
-                  )}
-
-                  {!isLeftoverExceeding && !isReconciliationExceeded && liveSuggestion && (
+                  ) : liveSuggestion && (
                     <div
                       style={{
-                        marginTop: '0.75rem',
-                        padding: '0.6rem 0.75rem',
+                        marginTop: '0.5rem',
+                        padding: '0.5rem 0.75rem',
                         borderRadius: 'var(--radius-sm)',
                         display: 'flex',
                         alignItems: 'center',
                         gap: '0.5rem',
-                        background: parseFloat(calculatedDiscardedWastePct) >= 20 ? 'rgba(239, 68, 68, 0.12)' : 'rgba(59, 130, 246, 0.1)',
-                        border: `1px solid ${parseFloat(calculatedDiscardedWastePct) >= 20 ? 'rgba(239, 68, 68, 0.3)' : 'rgba(59, 130, 246, 0.25)'}`,
-                        color: parseFloat(calculatedDiscardedWastePct) >= 20 ? 'var(--color-accent-rose)' : 'var(--text-main)',
+                        background: parseFloat(calculatedFoodWastePct) >= 20 ? 'rgba(239, 68, 68, 0.12)' : 'rgba(16, 185, 129, 0.12)',
+                        border: `1px solid ${parseFloat(calculatedFoodWastePct) >= 20 ? 'rgba(239, 68, 68, 0.3)' : 'rgba(16, 185, 129, 0.3)'}`,
+                        color: parseFloat(calculatedFoodWastePct) >= 20 ? 'var(--color-accent-rose)' : 'var(--color-accent-emerald)',
                         fontSize: '0.85rem'
                       }}
                     >
-                      <Lightbulb size={16} color="var(--color-primary)" />
+                      <Lightbulb size={16} />
                       <span><strong>Guidance:</strong> {liveSuggestion}</span>
                     </div>
                   )}
@@ -919,76 +869,64 @@ const StaffDashboard = () => {
               </h3>
               <ul style={{ paddingLeft: '1.25rem', color: 'var(--text-muted)', fontSize: '0.85rem', lineHeight: '1.8' }}>
                 <li><strong>Quantity Prepared:</strong> Total portions cooked and made ready for service.</li>
-                <li><strong>Closing Leftovers:</strong> Portions unconsumed at end of service (<em>Prepared − Sold</em>).</li>
-                <li><strong>Actual Discarded Waste:</strong> Portions thrown away. This is our <strong>primary waste metric</strong>.</li>
-                <li><strong>Retained / Reused:</strong> Safe surplus portions chilled, refrigerated, or repurposed.</li>
-                <li><strong>Unresolved Quantity:</strong> Leftovers that have not yet been marked discarded or retained.</li>
+                <li><strong>Quantity Sold:</strong> Meals served or pre-ordered during the serving period.</li>
+                <li><strong>Quantity Discarded:</strong> Food discarded as waste. Used to calculate <strong>Food Waste %</strong>. All unsold portions (Prepared − Sold) are discarded.</li>
                 <li><strong>Rule-Based Recommendations:</strong>
                   <ul style={{ marginTop: '0.25rem', paddingLeft: '1rem' }}>
                     <li><strong>≥ 20% discarded:</strong> High food waste. Reduce preparation for the next comparable session.</li>
-                    <li><strong>High leftovers, low discarded:</strong> Review safe storage and reuse practices.</li>
-                    <li><strong>Unresolved leftovers:</strong> Complete disposal details to finalize the record.</li>
+                    <li><strong>&gt; 0% discarded:</strong> Some food was discarded. Review portion sizes and kitchen handling.</li>
+                    <li><strong>0% discarded:</strong> Great! No food discarded.</li>
                   </ul>
                 </li>
               </ul>
             </div>
 
-            {summaryData?.summary && (
-              <div className="card">
-                <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Calendar size={18} color="var(--color-primary)" />
-                  <span>Canteen Daily Totals: {recordDate}</span>
-                </h3>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '1rem' }}>
-                  <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Prepared</div>
-                    <div style={{ fontSize: '1.3rem', fontWeight: 700 }}>{summaryData.summary.totalPrepared}</div>
-                  </div>
-                  <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--color-primary)' }}>Sold / Consumed</div>
-                    <div style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--color-primary)' }}>
-                      {summaryData.summary.totalSold}
-                    </div>
-                  </div>
-                  <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--color-accent-rose)' }}>Actual Discarded</div>
-                    <div style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--color-accent-rose)' }}>
-                      {summaryData.summary.totalDiscarded || 0}
-                      <span style={{ fontSize: '0.8rem', marginLeft: '4px', opacity: 0.85 }}>
-                        ({summaryData.summary.discardedPercentage || 0}%)
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--color-accent-amber)' }}>Closing Leftovers</div>
-                    <div style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--color-accent-amber)' }}>
-                      {summaryData.summary.totalLeftovers || 0}
-                      <span style={{ fontSize: '0.8rem', marginLeft: '4px', opacity: 0.85 }}>
-                        ({summaryData.summary.leftoverPercentage || 0}%)
-                      </span>
-                    </div>
-                  </div>
-                  <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--color-accent-emerald)' }}>Retained / Reused</div>
-                    <div style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--color-accent-emerald)' }}>
-                      {summaryData.summary.totalRetained || 0}
-                    </div>
-                  </div>
-                  <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
-                    <div style={{ fontSize: '0.75rem', color: (summaryData.summary.totalUnresolved || 0) > 0 ? 'var(--color-accent-amber)' : 'var(--text-muted)' }}>Unresolved Leftovers</div>
-                    <div style={{ fontSize: '1.3rem', fontWeight: 700, color: (summaryData.summary.totalUnresolved || 0) > 0 ? 'var(--color-accent-amber)' : 'var(--text-muted)' }}>
-                      {summaryData.summary.totalUnresolved || 0}
-                    </div>
-                  </div>
-                </div>
+            {summaryData?.summary && (() => {
+              const dailyPrep = summaryData.summary.totalPrepared || 0;
+              const dailySold = summaryData.summary.totalSold || 0;
+              const dailyDiscarded = Math.max(0, dailyPrep - dailySold);
+              const dailyDiscardRate = dailyPrep > 0
+                ? ((dailyDiscarded / dailyPrep) * 100).toFixed(2)
+                : 0;
+              const discardRateFormatted = parseFloat(dailyDiscardRate) === 0 ? 0 : dailyDiscardRate;
+              const dailySuggestion = getWasteRuleSuggestion(dailyDiscardRate);
 
-                {summaryData.summary.suggestion && (
-                  <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                    <strong>Daily Guidance:</strong> {summaryData.summary.suggestion}
+              return (
+                <div className="card">
+                  <h3 style={{ fontSize: '1.1rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Calendar size={18} color="var(--color-primary)" />
+                    <span>Canteen Daily Totals: {recordDate}</span>
+                  </h3>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem', marginBottom: '1rem' }}>
+                    <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Prepared</div>
+                      <div style={{ fontSize: '1.3rem', fontWeight: 700 }}>{summaryData.summary.totalPrepared}</div>
+                    </div>
+                    <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--color-primary)' }}>Sold / Consumed</div>
+                      <div style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--color-primary)' }}>
+                        {summaryData.summary.totalSold}
+                      </div>
+                    </div>
+                    <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem', borderRadius: 'var(--radius-md)' }}>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--color-accent-rose)' }}>Actual Discarded</div>
+                      <div style={{ fontSize: '1.3rem', fontWeight: 700, color: 'var(--color-accent-rose)' }}>
+                        {dailyDiscarded}
+                        <span style={{ fontSize: '0.8rem', marginLeft: '4px', opacity: 0.85 }}>
+                          ({discardRateFormatted}%)
+                        </span>
+                      </div>
+                    </div>
                   </div>
-                )}
-              </div>
-            )}
+
+                  {dailySuggestion && (
+                    <div style={{ background: 'var(--bg-elevated)', padding: '0.75rem 1rem', borderRadius: 'var(--radius-sm)', border: '1px solid var(--border-subtle)', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                      <strong>Daily Guidance:</strong> {dailySuggestion}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -1061,7 +999,7 @@ const StaffDashboard = () => {
               <AlertCircle size={36} color="var(--text-dim)" style={{ margin: '0 auto 1rem' }} />
               <h3>No Records Found for {historyView === 'daily' ? recordDate : 'the past 7 days'}</h3>
               <p style={{ color: 'var(--text-muted)', marginTop: '0.5rem' }}>
-                Use the "Food Waste Entry" tab to log prepared and leftover quantities.
+                Use the "Food Waste Entry" tab to log prepared and sold quantities.
               </p>
             </div>
           ) : (
@@ -1075,10 +1013,8 @@ const StaffDashboard = () => {
                     <th>Status</th>
                     <th>Prepared</th>
                     <th>Sold</th>
-                    <th>Discarded (Actual)</th>
-                    <th>Leftover (Closing)</th>
-                    <th>Retained</th>
-                    <th>Unresolved</th>
+                    <th>Discarded</th>
+                    <th>Food Waste %</th>
                     <th>Disposal Reason</th>
                     <th>Actions</th>
                   </tr>
@@ -1086,13 +1022,10 @@ const StaffDashboard = () => {
                 <tbody>
                   {(historyView === 'daily' ? summaryData.records : weeklyRecords).map((r) => {
                     const prep = r.quantityPrepared || 0;
-                    const leftover = r.leftoverQuantity !== undefined ? r.leftoverQuantity : (prep - (r.quantitySold || 0));
-                    const sold = r.quantitySold !== undefined ? r.quantitySold : (prep - leftover);
+                    const sold = r.quantitySold !== undefined ? r.quantitySold : Math.max(0, prep - (r.leftoverQuantity || 0));
+                    const leftover = prep - sold;
                     const discarded = r.discardedQuantity || 0;
-                    const retained = r.retainedQuantity || 0;
-                    const unresolved = r.unresolvedQuantity !== undefined ? r.unresolvedQuantity : Math.max(0, leftover - (discarded + retained));
                     const discardedWastePct = prep > 0 ? parseFloat(((discarded / prep) * 100).toFixed(1)) : 0;
-                    const leftoverPct = prep > 0 ? parseFloat(((leftover / prep) * 100).toFixed(1)) : 0;
                     const isFinal = r.status === 'finalized';
 
                     return (
@@ -1126,6 +1059,9 @@ const StaffDashboard = () => {
                         </td>
                         <td>{prep}</td>
                         <td style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{sold}</td>
+                        <td style={{ color: discarded > 0 ? 'var(--color-accent-rose)' : 'var(--text-dim)', fontWeight: 600 }}>
+                          {discarded}
+                        </td>
                         <td>
                           <span
                             className="badge"
@@ -1135,16 +1071,7 @@ const StaffDashboard = () => {
                               fontWeight: 700
                             }}
                           >
-                            {discarded} ({discardedWastePct}%)
-                          </span>
-                        </td>
-                        <td style={{ color: 'var(--color-accent-amber)', fontWeight: 600 }}>
-                          {leftover} <span style={{ fontSize: '0.75rem', opacity: 0.85 }}>({leftoverPct}%)</span>
-                        </td>
-                        <td style={{ color: 'var(--color-accent-emerald)', fontWeight: 600 }}>{retained}</td>
-                        <td>
-                          <span style={{ color: unresolved > 0 ? 'var(--color-accent-amber)' : 'var(--text-muted)', fontWeight: unresolved > 0 ? 700 : 400 }}>
-                            {unresolved}
+                            {discardedWastePct}%
                           </span>
                         </td>
                         <td style={{ fontSize: '0.85rem', color: 'var(--text-muted)', maxWidth: '140px' }}>
@@ -1753,9 +1680,9 @@ const StaffDashboard = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-                  <div className="form-group">
-                    <label className="form-label">Prepared Portions *</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">Quantity Prepared *</label>
                     <input
                       type="number"
                       min="0"
@@ -1766,44 +1693,27 @@ const StaffDashboard = () => {
                     />
                   </div>
 
-                  <div className="form-group">
-                    <label className="form-label">Closing Leftovers *</label>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>Quantity Sold *</label>
                     <input
                       type="number"
                       min="0"
                       className="form-input"
-                      value={editRecordLeftover}
-                      onChange={(e) => setEditRecordLeftover(e.target.value)}
+                      value={editRecordSold}
+                      onChange={(e) => setEditRecordSold(e.target.value)}
                       required
                     />
                   </div>
-                </div>
 
-                {/* Reconciliation fields */}
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', background: 'var(--bg-elevated)', padding: '0.85rem', borderRadius: 'var(--radius-md)', marginBottom: '1rem', border: '1px solid var(--border-subtle)' }}>
                   <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" style={{ color: 'var(--color-accent-rose)', fontWeight: 600 }}>
-                      Portions Actually Discarded
-                    </label>
+                    <label className="form-label" style={{ color: 'var(--color-accent-rose)', fontWeight: 600 }}>Quantity Discarded *</label>
                     <input
                       type="number"
                       min="0"
                       className="form-input"
                       value={editRecordDiscarded}
                       onChange={(e) => setEditRecordDiscarded(e.target.value)}
-                    />
-                  </div>
-
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" style={{ color: 'var(--color-primary)', fontWeight: 600 }}>
-                      Portions Retained / Reused
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      className="form-input"
-                      value={editRecordRetained}
-                      onChange={(e) => setEditRecordRetained(e.target.value)}
+                      required
                     />
                   </div>
                 </div>
@@ -1816,44 +1726,43 @@ const StaffDashboard = () => {
                     onChange={(e) => setEditRecordReason(e.target.value)}
                   >
                     <option value="">None / Not Discarded</option>
-                    <option value="Overprepared">Overprepared / Demand Drop</option>
-                    <option value="Spoiled / Expired">Spoiled / Expired</option>
-                    <option value="Cooking / Burn Defect">Cooking / Burn Defect</option>
-                    <option value="Customer Plate Waste">Customer Plate Waste</option>
-                    <option value="Improper Storage">Improper Storage</option>
-                    <option value="Other">Other Reason</option>
+                    <option value="Over-prepared Batch">Over-prepared Batch</option>
+                    <option value="End of Day Spoilage">End of Day Spoilage</option>
+                    <option value="Cooking / Temperature Issue">Cooking / Temperature Issue</option>
+                    <option value="Customer Plate Return">Customer Plate Return</option>
+                    <option value="Other">Other</option>
                   </select>
                 </div>
 
                 {(() => {
                   const p = parseInt(editRecordPrep, 10);
-                  const l = parseInt(editRecordLeftover, 10);
+                  const s = parseInt(editRecordSold, 10);
                   const d = parseInt(editRecordDiscarded, 10) || 0;
-                  const ret = parseInt(editRecordRetained, 10) || 0;
-                  const valid = !isNaN(p) && p >= 0 && !isNaN(l) && l >= 0 && !isNaN(d) && d >= 0 && !isNaN(ret) && ret >= 0;
-                  const exceeding = valid && l > p;
-                  const reconExceeded = valid && (d + ret) > l;
-                  const sold = valid && !exceeding ? p - l : 0;
-                  const unres = valid && !exceeding && !reconExceeded ? Math.max(0, l - (d + ret)) : 0;
-                  const dRate = valid && p > 0 && !exceeding ? ((d / p) * 100).toFixed(1) : '0.0';
-                  const lRate = valid && p > 0 && !exceeding ? ((l / p) * 100).toFixed(1) : '0.0';
+                  const valid = !isNaN(p) && p >= 0 && !isNaN(s) && s >= 0 && !isNaN(d) && d >= 0;
+                  const soldExceeded = valid && s > p;
+                  const discExceededPrep = valid && d > p;
+                  const l = valid && !soldExceeded ? p - s : 0;
+                  const discExceededLeftover = valid && !soldExceeded && d > l;
+                  const dRate = valid && p > 0 && !soldExceeded && !discExceededPrep ? ((d / p) * 100).toFixed(1) : '0.0';
 
                   return (
                     valid && (
                       <div style={{ background: 'var(--bg-elevated)', padding: '0.85rem', borderRadius: 'var(--radius-md)', marginBottom: '1rem', border: '1px solid var(--border-subtle)', fontSize: '0.85rem' }}>
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.4rem', marginBottom: '0.4rem' }}>
-                          <div><span style={{ color: 'var(--text-muted)' }}>Sold / Consumed:</span> <strong>{sold}</strong></div>
-                          <div><span style={{ color: 'var(--text-muted)' }}>Leftovers:</span> <strong style={{ color: 'var(--color-accent-amber)' }}>{l} ({lRate}%)</strong></div>
-                          <div><span style={{ color: 'var(--text-muted)' }}>Discarded Waste:</span> <strong style={{ color: 'var(--color-accent-rose)' }}>{d} ({dRate}%)</strong></div>
-                          <div><span style={{ color: 'var(--text-muted)' }}>Unresolved:</span> <strong style={{ color: unres > 0 ? 'var(--color-accent-amber)' : 'var(--color-accent-emerald)' }}>{unres}</strong></div>
+                          <div><span style={{ color: 'var(--text-muted)' }}>Sold:</span> <strong>{s}</strong></div>
+                          <div><span style={{ color: 'var(--text-muted)' }}>Food Waste %:</span> <strong style={{ color: parseFloat(dRate) >= 20 ? 'var(--color-accent-rose)' : 'var(--text-main)' }}>{d} ({dRate}%)</strong></div>
                         </div>
-                        {exceeding ? (
+                        {soldExceeded ? (
                           <div style={{ color: 'var(--color-accent-rose)', fontWeight: 600 }}>
-                            Leftover portions cannot exceed prepared portions.
+                            Sold quantity cannot exceed prepared quantity ({p}).
                           </div>
-                        ) : reconExceeded ? (
+                        ) : discExceededPrep ? (
                           <div style={{ color: 'var(--color-accent-rose)', fontWeight: 600 }}>
-                            Discarded and retained portions combined cannot exceed total leftovers.
+                            Discarded quantity cannot exceed prepared quantity ({p}).
+                          </div>
+                        ) : discExceededLeftover ? (
+                          <div style={{ color: 'var(--color-accent-rose)', fontWeight: 600 }}>
+                            Discarded quantity cannot exceed unsold quantity ({l}).
                           </div>
                         ) : null}
                       </div>
