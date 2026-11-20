@@ -46,7 +46,7 @@ const StudentDashboard = () => {
     try {
       setLoading(true);
       setError('');
-      const res = await foodItemService.getAll();
+      const res = await foodItemService.getAll({ isAvailable: 'true' });
       if (res.success && Array.isArray(res.data)) {
         setFoodItems(res.data);
       }
@@ -78,9 +78,10 @@ const StudentDashboard = () => {
   }, []);
 
   const filteredItems = foodItems.filter((item) => {
+    const isAvailable = item.isAvailable !== false;
     const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
     const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCategory && matchesSearch;
+    return isAvailable && matchesCategory && matchesSearch;
   });
 
   const handleOpenBooking = (item) => {

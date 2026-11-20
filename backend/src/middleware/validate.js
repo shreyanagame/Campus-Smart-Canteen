@@ -67,6 +67,10 @@ const validateLogin = [
   body('password')
     .notEmpty()
     .withMessage('Password is required'),
+  body('role')
+    .optional()
+    .isIn(['student', 'faculty', 'staff', 'admin'])
+    .withMessage('Role must be one of: student, faculty, staff, admin'),
   handleValidationErrors
 ];
 
@@ -79,8 +83,12 @@ const validateFoodItem = [
     .withMessage('Food item name must be between 2 and 100 characters'),
   body('category')
     .optional()
-    .isIn(['Breakfast', 'Lunch', 'Snacks', 'Beverages', 'Dessert', 'Other'])
-    .withMessage('Category must be one of: Breakfast, Lunch, Snacks, Beverages, Dessert, Other'),
+    .isIn(['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'Beverages', 'Dessert', 'Other'])
+    .withMessage('Category must be one of: Breakfast, Lunch, Snacks, Dinner, Beverages, Dessert, Other'),
+  body('servingPeriod')
+    .optional()
+    .isIn(['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'All-Day'])
+    .withMessage('Serving period must be one of: Breakfast, Lunch, Snacks, Dinner, All-Day'),
   body('price')
     .notEmpty()
     .withMessage('Price is required')

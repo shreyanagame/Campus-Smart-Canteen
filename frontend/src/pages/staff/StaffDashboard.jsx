@@ -79,22 +79,28 @@ const StaffDashboard = () => {
 
   // New Food Item Form State
   const [newItemName, setNewItemName] = useState('');
-  const [newItemCategory, setNewItemCategory] = useState('Lunch');
+  const [newItemCategory, setNewItemCategory] = useState('Breakfast');
+  const [newItemServingPeriod, setNewItemServingPeriod] = useState('Breakfast');
   const [newItemPrice, setNewItemPrice] = useState('');
   const [newItemUnit, setNewItemUnit] = useState('plate');
   const [newItemDescription, setNewItemDescription] = useState('');
   const [newItemIsAvailable, setNewItemIsAvailable] = useState(true);
   const [menuMsg, setMenuMsg] = useState('');
+  const [menuError, setMenuError] = useState('');
   const [creatingItem, setCreatingItem] = useState(false);
+  const [deletingItemId, setDeletingItemId] = useState(null);
+  const [togglingItemId, setTogglingItemId] = useState(null);
 
   // Menu Search & Filter
   const [menuSearch, setMenuSearch] = useState('');
   const [menuFilterCat, setMenuFilterCat] = useState('All');
+  const [menuFilterAvailability, setMenuFilterAvailability] = useState('All');
 
   // Edit Food Item Modal State
   const [editFoodModalItem, setEditFoodModalItem] = useState(null);
   const [editItemName, setEditItemName] = useState('');
-  const [editItemCategory, setEditItemCategory] = useState('Lunch');
+  const [editItemCategory, setEditItemCategory] = useState('Breakfast');
+  const [editItemServingPeriod, setEditItemServingPeriod] = useState('Breakfast');
   const [editItemPrice, setEditItemPrice] = useState('');
   const [editItemUnit, setEditItemUnit] = useState('plate');
   const [editItemDescription, setEditItemDescription] = useState('');
@@ -114,8 +120,29 @@ const StaffDashboard = () => {
   const [editRecordError, setEditRecordError] = useState('');
   const [savingEditRecord, setSavingEditRecord] = useState(false);
 
-  // Categories list
-  const categoryOptions = ['Breakfast', 'Lunch', 'Snacks', 'Beverages', 'Dessert', 'Other'];
+  // Categories and Serving Periods list
+  const categoryOptions = ['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'Beverages', 'Dessert', 'Other'];
+  const servingPeriodOptions = ['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'All-Day'];
+
+  // Available food items for ordering & daily logging
+  const availableFoodItems = useMemo(() => {
+    return foodItems.filter((item) => item.isAvailable);
+  }, [foodItems]);
+
+  // Sync selected food item when available items or serving period changes
+  useEffect(() => {
+    if (availableFoodItems.length > 0) {
+      const exists = availableFoodItems.some((item) => item._id === selectedFoodItem);
+      if (!exists) {
+        const matchingItem = availableFoodItems.find(
+          (item) => item.servingPeriod === servingPeriod || item.category === servingPeriod
+        );
+        setSelectedFoodItem(matchingItem ? matchingItem._id : availableFoodItems[0]._id);
+      }
+    } else {
+      setSelectedFoodItem('');
+    }
+  }, [availableFoodItems, servingPeriod]);
 
   // Fetch food items
   const loadFoodItems = async () => {
@@ -124,9 +151,6 @@ const StaffDashboard = () => {
       const res = await foodItemService.getAll();
       if (res.success && res.data) {
         setFoodItems(res.data);
-        if (res.data.length > 0 && !selectedFoodItem) {
-          setSelectedFoodItem(res.data[0]._id);
-        }
       }
     } catch (err) {
       console.error('Failed to load menu items:', err);
@@ -390,37 +414,51 @@ const StaffDashboard = () => {
     }
   };
 
-  // Handle New Menu Item Creation
+  // Handle New Menu Item Creation (Manual Food Item Entry)
   const handleCreateMenuItem = async (e) => {
     e.preventDefault();
     setMenuMsg('');
+    setMenuError('');
 
-    if (!newItemName || !newItemPrice) {
-      setMenuMsg('Item name and price are required.');
+    const trimmedName = newItemName.trim();
+    if (!trimmedName) {
+      setMenuError('Food item name is required.');
+      return;
+    }
+
+    if (newItemPrice === '' || isNaN(parseFloat(newItemPrice)) || parseFloat(newItemPrice) < 0) {
+      setMenuError('Please provide a valid non-negative price.');
       return;
     }
 
     try {
       setCreatingItem(true);
       const res = await foodItemService.create({
-        name: newItemName,
+        name: trimmedName,
         category: newItemCategory,
+        servingPeriod: newItemServingPeriod,
         price: parseFloat(newItemPrice),
-        portionUnit: newItemUnit || 'plate',
-        description: newItemDescription,
+        portionUnit: newItemUnit.trim() || 'plate',
+        description: newItemDescription.trim(),
         isAvailable: newItemIsAvailable
       });
-      if (res.success) {
-        setMenuMsg(`"${res.data.name}" added to canteen menu successfully!`);
+      if (res.success && res.data) {
+        setMenuMsg(`"${res.data.name}" added to canteen menu successfully (${res.data.isAvailable ? 'Available' : 'Unavailable'})!`);
         setNewItemName('');
         setNewItemPrice('');
         setNewItemDescription('');
         setNewItemUnit('plate');
+        setNewItemCategory('Breakfast');
+        setNewItemServingPeriod('Breakfast');
         setNewItemIsAvailable(true);
-        loadFoodItems();
+
+        if (res.data.isAvailable) {
+          setSelectedFoodItem(res.data._id);
+        }
+        await loadFoodItems();
       }
     } catch (err) {
-      setMenuMsg(err.message || 'Failed to add food item.');
+      setMenuError(err.message || 'Failed to add food item. Please check inputs.');
     } finally {
       setCreatingItem(false);
     }
@@ -429,12 +467,13 @@ const StaffDashboard = () => {
   // Open Edit Food Item Modal
   const openEditItemModal = (item) => {
     setEditFoodModalItem(item);
-    setEditItemName(item.name);
-    setEditItemCategory(item.category);
-    setEditItemPrice(item.price.toString());
+    setEditItemName(item.name || '');
+    setEditItemCategory(item.category || 'Lunch');
+    setEditItemServingPeriod(item.servingPeriod || item.category || 'Lunch');
+    setEditItemPrice(item.price !== undefined ? item.price.toString() : '');
     setEditItemUnit(item.portionUnit || 'plate');
     setEditItemDescription(item.description || '');
-    setEditItemIsAvailable(item.isAvailable);
+    setEditItemIsAvailable(item.isAvailable !== false);
     setEditItemError('');
   };
 
@@ -443,26 +482,33 @@ const StaffDashboard = () => {
     e.preventDefault();
     setEditItemError('');
 
-    if (!editItemName || !editItemPrice) {
-      setEditItemError('Item name and price are required.');
+    const trimmedName = editItemName.trim();
+    if (!trimmedName) {
+      setEditItemError('Food item name is required.');
+      return;
+    }
+
+    if (editItemPrice === '' || isNaN(parseFloat(editItemPrice)) || parseFloat(editItemPrice) < 0) {
+      setEditItemError('Please provide a valid non-negative price.');
       return;
     }
 
     try {
       setSavingEditItem(true);
       const res = await foodItemService.update(editFoodModalItem._id, {
-        name: editItemName,
+        name: trimmedName,
         category: editItemCategory,
+        servingPeriod: editItemServingPeriod,
         price: parseFloat(editItemPrice),
-        portionUnit: editItemUnit,
-        description: editItemDescription,
+        portionUnit: editItemUnit.trim() || 'plate',
+        description: editItemDescription.trim(),
         isAvailable: editItemIsAvailable
       });
 
-      if (res.success) {
+      if (res.success && res.data) {
         setMenuMsg(`Food item "${res.data.name}" updated successfully!`);
         setEditFoodModalItem(null);
-        loadFoodItems();
+        await loadFoodItems();
       }
     } catch (err) {
       setEditItemError(err.message || 'Failed to update food item.');
@@ -474,30 +520,41 @@ const StaffDashboard = () => {
   // Toggle Food Item Availability
   const handleToggleAvailability = async (item) => {
     try {
+      setTogglingItemId(item._id);
+      setMenuMsg('');
+      setMenuError('');
       const updatedStatus = !item.isAvailable;
       const res = await foodItemService.update(item._id, {
         isAvailable: updatedStatus
       });
-      if (res.success) {
+      if (res.success && res.data) {
         setMenuMsg(`"${item.name}" availability updated: ${updatedStatus ? 'Available' : 'Unavailable'}.`);
-        loadFoodItems();
+        await loadFoodItems();
       }
     } catch (err) {
-      alert(err.message || 'Failed to update availability.');
+      setMenuError(err.message || 'Failed to update availability.');
+    } finally {
+      setTogglingItemId(null);
     }
   };
 
-  // Delete Food Item
+  // Delete Food Item (with confirmation and soft-deletion/deactivation check)
   const handleDeleteFoodItem = async (item) => {
-    if (!window.confirm(`Are you sure you want to remove "${item.name}" from the canteen menu?`)) {
+    if (!item || !item._id) return;
+    if (!window.confirm(`Are you sure you want to delete "${item.name}" from the canteen menu?\n\nNote: If this item has existing orders or daily food records, it will be safely deactivated to preserve historical data.`)) {
       return;
     }
     try {
+      setDeletingItemId(item._id);
+      setMenuMsg('');
+      setMenuError('');
       const res = await foodItemService.delete(item._id);
       setMenuMsg(res.message || `"${item.name}" deleted successfully.`);
-      loadFoodItems();
+      await loadFoodItems();
     } catch (err) {
-      alert(err.message || 'Failed to delete food item.');
+      setMenuError(err.message || 'Failed to delete food item.');
+    } finally {
+      setDeletingItemId(null);
     }
   };
 
@@ -656,7 +713,10 @@ const StaffDashboard = () => {
     const matchesSearch = item.name.toLowerCase().includes(menuSearch.toLowerCase()) ||
       (item.description && item.description.toLowerCase().includes(menuSearch.toLowerCase()));
     const matchesCat = menuFilterCat === 'All' || item.category === menuFilterCat;
-    return matchesSearch && matchesCat;
+    const matchesAvail = menuFilterAvailability === 'All' ||
+      (menuFilterAvailability === 'Available' && item.isAvailable) ||
+      (menuFilterAvailability === 'Unavailable' && !item.isAvailable);
+    return matchesSearch && matchesCat && matchesAvail;
   });
 
   return (
@@ -711,7 +771,7 @@ const StaffDashboard = () => {
           onClick={() => setActiveTab('menu')}
         >
           <Utensils size={16} style={{ display: 'inline', marginRight: '6px' }} />
-          Manage Menu Items ({foodItems.length})
+          Food Item Management ({foodItems.length})
         </button>
         <button
           className={`tab-btn ${activeTab === 'recommendations' ? 'active' : ''}`}
@@ -786,18 +846,51 @@ const StaffDashboard = () => {
 
                 <div className="form-group">
                   <label className="form-label">Food Item *</label>
-                  <select
-                    className="form-select"
-                    value={selectedFoodItem}
-                    onChange={(e) => setSelectedFoodItem(e.target.value)}
-                    required
-                  >
-                    {foodItems.map((item) => (
-                      <option key={item._id} value={item._id}>
-                        {item.name} ({item.category}) {!item.isAvailable ? '- [Inactive]' : ''}
-                      </option>
-                    ))}
-                  </select>
+                  {loadingItems ? (
+                    <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '0.5rem 0' }}>
+                      Loading available food items...
+                    </div>
+                  ) : availableFoodItems.length === 0 ? (
+                    <div>
+                      <select className="form-select" disabled value="">
+                        <option value="">No available food items found</option>
+                      </select>
+                      <div style={{ marginTop: '0.4rem', fontSize: '0.78rem', color: 'var(--color-accent-amber)', lineHeight: '1.4' }}>
+                        ⚠️ No food items are currently marked Available.{' '}
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('menu')}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            color: 'var(--color-primary)',
+                            textDecoration: 'underline',
+                            cursor: 'pointer',
+                            padding: 0,
+                            fontWeight: 600,
+                            fontSize: 'inherit'
+                          }}
+                        >
+                          Go to Food Item Management
+                        </button>{' '}
+                        to add food items or mark items as Available.
+                      </div>
+                    </div>
+                  ) : (
+                    <select
+                      className="form-select"
+                      value={selectedFoodItem}
+                      onChange={(e) => setSelectedFoodItem(e.target.value)}
+                      required
+                    >
+                      <option value="" disabled>-- Select Food Item --</option>
+                      {availableFoodItems.map((item) => (
+                        <option key={item._id} value={item._id}>
+                          {item.name} (₹{item.price} • {item.category}{item.servingPeriod ? ` • ${item.servingPeriod}` : ''})
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               </div>
 
@@ -1540,19 +1633,30 @@ const StaffDashboard = () => {
         </div>
       )}
 
-      {/* TAB 5: Manage Menu Items (Complete Create, Edit, Toggle Availability, Delete) */}
+      {/* TAB 5: Food Item Management (Manual Food Item Entry, Edit, Delete, Availability Toggle) */}
       {activeTab === 'menu' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 420px) 1fr', gap: '2rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 440px) 1fr', gap: '2rem' }}>
           {/* Add New Food Item Form */}
           <div className="card">
-            <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <PlusCircle size={20} color="var(--color-primary)" />
-              <span>Create New Food Item</span>
+              <span>Add Food Item</span>
             </h2>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+              Manually type any food item name to add it to the canteen menu. Staff are not restricted to predefined food items.
+            </p>
 
             {menuMsg && (
-              <div className="alert alert-info">
+              <div className="alert alert-success" style={{ marginBottom: '1rem' }}>
+                <CheckCircle2 size={18} />
                 <span>{menuMsg}</span>
+              </div>
+            )}
+
+            {menuError && (
+              <div className="alert alert-error" style={{ marginBottom: '1rem' }}>
+                <AlertCircle size={18} />
+                <span>{menuError}</span>
               </div>
             )}
 
@@ -1562,24 +1666,48 @@ const StaffDashboard = () => {
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="e.g. Masala Dosa, Paneer Roll"
+                  placeholder="e.g. Poha, Idli Sambar, Paneer Roll, Rajma Rice"
                   value={newItemName}
                   onChange={(e) => setNewItemName(e.target.value)}
                   required
                 />
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+                  Type any new food item name manually
+                </span>
               </div>
 
-              <div className="form-group">
-                <label className="form-label">Category *</label>
-                <select
-                  className="form-select"
-                  value={newItemCategory}
-                  onChange={(e) => setNewItemCategory(e.target.value)}
-                >
-                  {categoryOptions.map((cat) => (
-                    <option key={cat} value={cat}>{cat}</option>
-                  ))}
-                </select>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div className="form-group">
+                  <label className="form-label">Category *</label>
+                  <select
+                    className="form-select"
+                    value={newItemCategory}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setNewItemCategory(val);
+                      if (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(val)) {
+                        setNewItemServingPeriod(val);
+                      }
+                    }}
+                  >
+                    {categoryOptions.map((cat) => (
+                      <option key={cat} value={cat}>{cat}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Serving Period *</label>
+                  <select
+                    className="form-select"
+                    value={newItemServingPeriod}
+                    onChange={(e) => setNewItemServingPeriod(e.target.value)}
+                  >
+                    {servingPeriodOptions.map((period) => (
+                      <option key={period} value={period}>{period}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
@@ -1590,7 +1718,7 @@ const StaffDashboard = () => {
                     min="0"
                     step="0.5"
                     className="form-input"
-                    placeholder="e.g. 60"
+                    placeholder="e.g. 30"
                     value={newItemPrice}
                     onChange={(e) => setNewItemPrice(e.target.value)}
                     required
@@ -1614,41 +1742,82 @@ const StaffDashboard = () => {
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="e.g. Crisp rice crepe served with coconut chutney & sambar"
+                  placeholder="e.g. Steamed flattened rice with onions, spices & peanuts"
                   value={newItemDescription}
                   onChange={(e) => setNewItemDescription(e.target.value)}
                 />
               </div>
 
               <div className="form-group" style={{ marginBottom: '1.25rem' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.9rem' }}>
-                  <input
-                    type="checkbox"
-                    checked={newItemIsAvailable}
-                    onChange={(e) => setNewItemIsAvailable(e.target.checked)}
-                  />
-                  <span>Mark as currently available on student/faculty menu</span>
-                </label>
+                <label className="form-label">Availability Status *</label>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '0.35rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setNewItemIsAvailable(true)}
+                    className={`btn btn-sm ${newItemIsAvailable ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem',
+                      borderColor: newItemIsAvailable ? 'var(--color-primary)' : 'var(--border-subtle)'
+                    }}
+                  >
+                    <CheckCircle2 size={15} />
+                    <span>Available</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNewItemIsAvailable(false)}
+                    className={`btn btn-sm ${!newItemIsAvailable ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: '0.4rem',
+                      borderColor: !newItemIsAvailable ? 'var(--color-accent-rose)' : 'var(--border-subtle)',
+                      color: !newItemIsAvailable ? '#fca5a5' : 'inherit'
+                    }}
+                  >
+                    <X size={15} />
+                    <span>Unavailable</span>
+                  </button>
+                </div>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.35rem', display: 'block' }}>
+                  {newItemIsAvailable
+                    ? '✓ Available: visible in Student/Faculty ordering menus and Daily Food Entry.'
+                    : '✕ Unavailable: hidden from ordering menus and Daily Food Entry.'}
+                </span>
               </div>
 
               <button
                 type="submit"
                 className="btn btn-primary"
-                style={{ width: '100%' }}
+                style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
                 disabled={creatingItem}
               >
-                {creatingItem ? 'Adding to Menu...' : 'Add Food Item to Menu'}
+                {creatingItem ? (
+                  <span>Saving Food Item...</span>
+                ) : (
+                  <>
+                    <Save size={16} />
+                    <span>Save Food Item to Menu</span>
+                  </>
+                )}
               </button>
             </form>
           </div>
 
-          {/* Current Food Items Table with Edit, Toggle, and Delete */}
+          {/* Current Food Items Table */}
           <div className="card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
               <div>
-                <h2 style={{ fontSize: '1.25rem' }}>Active Canteen Menu Items ({foodItems.length})</h2>
+                <h2 style={{ fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                  <Utensils size={18} color="var(--color-primary)" />
+                  <span>Food Item Catalog ({foodItems.length})</span>
+                </h2>
                 <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  Click "Toggle" to mark 86'd / unavailable in real time, or "Edit" to modify pricing & details.
+                  Manage item pricing, serving period, details, and real-time availability.
                 </p>
               </div>
 
@@ -1656,7 +1825,7 @@ const StaffDashboard = () => {
                 <input
                   type="text"
                   className="form-input"
-                  style={{ width: '180px', padding: '0.4rem 0.75rem', fontSize: '0.85rem' }}
+                  style={{ width: '160px', padding: '0.4rem 0.75rem', fontSize: '0.85rem' }}
                   placeholder="Filter items..."
                   value={menuSearch}
                   onChange={(e) => setMenuSearch(e.target.value)}
@@ -1673,6 +1842,17 @@ const StaffDashboard = () => {
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
+
+                <select
+                  className="form-select"
+                  style={{ width: 'auto', padding: '0.4rem 0.75rem', fontSize: '0.85rem' }}
+                  value={menuFilterAvailability}
+                  onChange={(e) => setMenuFilterAvailability(e.target.value)}
+                >
+                  <option value="All">All Statuses</option>
+                  <option value="Available">Available</option>
+                  <option value="Unavailable">Unavailable</option>
+                </select>
               </div>
             </div>
 
@@ -1680,18 +1860,19 @@ const StaffDashboard = () => {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Item & Description</th>
+                    <th>Food Name</th>
                     <th>Category</th>
-                    <th>Price / Unit</th>
+                    <th>Price</th>
+                    <th>Serving Period</th>
                     <th>Availability</th>
-                    <th>Management Actions</th>
+                    <th style={{ textAlign: 'center' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredFoodItems.length === 0 ? (
                     <tr>
-                      <td colSpan="5" style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                        No food items match the search filter.
+                      <td colSpan="6" style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)' }}>
+                        No food items match the search criteria.
                       </td>
                     </tr>
                   ) : (
@@ -1700,7 +1881,7 @@ const StaffDashboard = () => {
                         <td>
                           <div style={{ fontWeight: 600 }}>{item.name}</div>
                           {item.description && (
-                            <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', maxWidth: '220px' }}>
+                            <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', maxWidth: '240px' }}>
                               {item.description}
                             </div>
                           )}
@@ -1709,26 +1890,50 @@ const StaffDashboard = () => {
                           <span className="badge badge-faculty">{item.category}</span>
                         </td>
                         <td style={{ fontWeight: 600 }}>
-                          ₹{item.price} <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', fontWeight: 400 }}>/{item.portionUnit}</span>
+                          ₹{item.price} <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', fontWeight: 400 }}>/{item.portionUnit || 'plate'}</span>
+                        </td>
+                        <td>
+                          <span className="badge badge-staff" style={{ fontSize: '0.78rem' }}>
+                            {item.servingPeriod || item.category || 'Lunch'}
+                          </span>
                         </td>
                         <td>
                           <button
                             type="button"
                             onClick={() => handleToggleAvailability(item)}
+                            disabled={togglingItemId === item._id}
                             className={`badge ${item.isAvailable ? 'badge-student' : 'badge-staff'}`}
-                            style={{ cursor: 'pointer', border: 'none' }}
-                            title="Click to toggle availability"
+                            style={{
+                              cursor: 'pointer',
+                              border: 'none',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.35rem',
+                              padding: '0.35rem 0.65rem',
+                              transition: 'all 0.15s ease'
+                            }}
+                            title={item.isAvailable ? 'Click to mark Unavailable' : 'Click to mark Available'}
                           >
-                            {item.isAvailable ? '✓ Available' : '✕ Unavailable'}
+                            {item.isAvailable ? (
+                              <>
+                                <CheckCircle2 size={13} />
+                                <span>Available</span>
+                              </>
+                            ) : (
+                              <>
+                                <X size={13} />
+                                <span>Unavailable</span>
+                              </>
+                            )}
                           </button>
                         </td>
-                        <td>
-                          <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                        <td style={{ textAlign: 'center' }}>
+                          <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
                             <button
                               type="button"
                               className="btn btn-secondary btn-sm"
                               onClick={() => openEditItemModal(item)}
-                              title="Edit Item Details & Price"
+                              title="Edit Food Item"
                               style={{ padding: '0.35rem 0.6rem', fontSize: '0.8rem' }}
                             >
                               <Edit size={14} />
@@ -1738,10 +1943,12 @@ const StaffDashboard = () => {
                               type="button"
                               className="btn btn-secondary btn-sm"
                               onClick={() => handleDeleteFoodItem(item)}
-                              title="Delete Item"
+                              disabled={deletingItemId === item._id}
+                              title="Delete Food Item"
                               style={{ padding: '0.35rem 0.6rem', fontSize: '0.8rem', color: 'var(--color-accent-rose)' }}
                             >
                               <Trash2 size={14} />
+                              <span>{deletingItemId === item._id ? 'Deleting...' : 'Delete'}</span>
                             </button>
                           </div>
                         </td>
@@ -1796,12 +2003,46 @@ const StaffDashboard = () => {
                     <select
                       className="form-select"
                       value={editItemCategory}
-                      onChange={(e) => setEditItemCategory(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setEditItemCategory(val);
+                        if (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(val)) {
+                          setEditItemServingPeriod(val);
+                        }
+                      }}
                     >
                       {categoryOptions.map((c) => (
                         <option key={c} value={c}>{c}</option>
                       ))}
                     </select>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Serving Period *</label>
+                    <select
+                      className="form-select"
+                      value={editItemServingPeriod}
+                      onChange={(e) => setEditItemServingPeriod(e.target.value)}
+                    >
+                      {servingPeriodOptions.map((p) => (
+                        <option key={p} value={p}>{p}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                  <div className="form-group">
+                    <label className="form-label">Price (₹) *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      className="form-input"
+                      value={editItemPrice}
+                      onChange={(e) => setEditItemPrice(e.target.value)}
+                      required
+                    />
                   </div>
 
                   <div className="form-group">
@@ -1816,19 +2057,6 @@ const StaffDashboard = () => {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Price (₹) *</label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    className="form-input"
-                    value={editItemPrice}
-                    onChange={(e) => setEditItemPrice(e.target.value)}
-                    required
-                  />
-                </div>
-
-                <div className="form-group">
                   <label className="form-label">Description / Ingredients</label>
                   <textarea
                     className="form-input"
@@ -1839,14 +2067,15 @@ const StaffDashboard = () => {
                 </div>
 
                 <div className="form-group">
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', fontSize: '0.9rem' }}>
-                    <input
-                      type="checkbox"
-                      checked={editItemIsAvailable}
-                      onChange={(e) => setEditItemIsAvailable(e.target.checked)}
-                    />
-                    <span>Available on active canteen menu</span>
-                  </label>
+                  <label className="form-label">Availability Status *</label>
+                  <select
+                    className="form-select"
+                    value={editItemIsAvailable ? 'true' : 'false'}
+                    onChange={(e) => setEditItemIsAvailable(e.target.value === 'true')}
+                  >
+                    <option value="true">Available (Visible in ordering menu & Daily Food Entry)</option>
+                    <option value="false">Unavailable (Hidden from ordering menu & Daily Food Entry)</option>
+                  </select>
                 </div>
               </div>
 

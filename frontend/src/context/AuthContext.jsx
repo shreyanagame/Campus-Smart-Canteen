@@ -34,9 +34,19 @@ export const AuthProvider = ({ children }) => {
     initializeAuth();
   }, []);
 
-  const login = async (email, password) => {
-    const response = await authService.login({ email, password });
+  const login = async (email, password, role = null) => {
+    const payload = { email, password };
+    if (role) {
+      payload.role = role;
+    }
+    const response = await authService.login(payload);
     if (response.success && response.token) {
+      if (role && response.user?.role !== role) {
+        const formatRole = (r) => (r ? r.charAt(0).toUpperCase() + r.slice(1) : '');
+        throw new Error(
+          `Account type mismatch: this account is registered as ${formatRole(response.user?.role)}, not ${formatRole(role)}.`
+        );
+      }
       localStorage.setItem('canteen_token', response.token);
       setToken(response.token);
       setUser(response.user);

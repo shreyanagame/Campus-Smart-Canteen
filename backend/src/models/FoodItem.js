@@ -13,8 +13,16 @@ const foodItemSchema = new mongoose.Schema(
       type: String,
       required: [true, 'Please specify a category'],
       enum: {
-        values: ['Breakfast', 'Lunch', 'Snacks', 'Beverages', 'Dessert', 'Other'],
+        values: ['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'Beverages', 'Dessert', 'Other'],
         message: '{VALUE} is not a valid category'
+      },
+      default: 'Lunch'
+    },
+    servingPeriod: {
+      type: String,
+      enum: {
+        values: ['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'All-Day'],
+        message: '{VALUE} is not a valid serving period'
       },
       default: 'Lunch'
     },

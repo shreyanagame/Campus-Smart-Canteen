@@ -163,6 +163,93 @@ describe('Authentication & Role-Based Access Control (RBAC)', () => {
       expect(res.body.success).toBe(false);
       expect(res.body.message).toBe('Invalid email or password');
     });
+
+    test('TC-AUTH-08B: Student can successfully log in with matching role "student"', async () => {
+      const res = await request(app)
+        .post('/api/auth/login')
+        .send({
+          email: 'alice@campus.edu',
+          password: 'StudentPass123',
+          role: 'student'
+        });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(res.body.user.role).toBe('student');
+    });
+
+    test('TC-AUTH-08C: Reject login when student account attempts to log in as "faculty"', async () => {
+      const res = await request(app)
+        .post('/api/auth/login')
+        .send({
+          email: 'alice@campus.edu',
+          password: 'StudentPass123',
+          role: 'faculty'
+        });
+
+      expect(res.status).toBe(401);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toContain('Account type mismatch');
+      expect(res.body.message).toContain('registered as Student, not Faculty');
+    });
+
+    test('TC-AUTH-08D: Faculty user registration and login with role "faculty" succeeds', async () => {
+      // Register a faculty member
+      const regRes = await request(app)
+        .post('/api/auth/register')
+        .send({
+          name: 'Prof. Rajesh Sharma',
+          email: 'prof.sharma@campus.edu',
+          password: 'FacultyPass123',
+          role: 'faculty',
+          department: 'Information Technology'
+        });
+
+      expect(regRes.status).toBe(201);
+      expect(regRes.body.user.role).toBe('faculty');
+
+      // Login as faculty with role 'faculty'
+      const loginRes = await request(app)
+        .post('/api/auth/login')
+        .send({
+          email: 'prof.sharma@campus.edu',
+          password: 'FacultyPass123',
+          role: 'faculty'
+        });
+
+      expect(loginRes.status).toBe(200);
+      expect(loginRes.body.success).toBe(true);
+      expect(loginRes.body.user.role).toBe('faculty');
+    });
+
+    test('TC-AUTH-08E: Reject login when faculty account attempts to log in as "student"', async () => {
+      const res = await request(app)
+        .post('/api/auth/login')
+        .send({
+          email: 'prof.sharma@campus.edu',
+          password: 'FacultyPass123',
+          role: 'student'
+        });
+
+      expect(res.status).toBe(401);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toContain('Account type mismatch');
+      expect(res.body.message).toContain('registered as Faculty, not Student');
+    });
+
+    test('TC-AUTH-08F: Reject login when student attempts to log in as "admin"', async () => {
+      const res = await request(app)
+        .post('/api/auth/login')
+        .send({
+          email: 'alice@campus.edu',
+          password: 'StudentPass123',
+          role: 'admin'
+        });
+
+      expect(res.status).toBe(401);
+      expect(res.body.success).toBe(false);
+      expect(res.body.message).toContain('Account type mismatch');
+    });
   });
 
   describe('3. Token Verification & Profile (/api/auth/me)', () => {

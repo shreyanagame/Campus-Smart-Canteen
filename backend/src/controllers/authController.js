@@ -86,7 +86,7 @@ const register = async (req, res, next) => {
 // @access  Public
 const login = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, role } = req.body;
 
     // Find user and explicitly include passwordHash
     const user = await User.findOne({ email: email.toLowerCase() }).select('+passwordHash');
@@ -111,6 +111,15 @@ const login = async (req, res, next) => {
       return res.status(403).json({
         success: false,
         message: `Account is ${user.accountStatus}. Please contact canteen administrator.`
+      });
+    }
+
+    // Check role match if role was specified
+    if (role && user.role !== role) {
+      const formatRole = (r) => (r ? r.charAt(0).toUpperCase() + r.slice(1) : '');
+      return res.status(401).json({
+        success: false,
+        message: `Account type mismatch: this account is registered as ${formatRole(user.role)}, not ${formatRole(role)}.`
       });
     }
 
