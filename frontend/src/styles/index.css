@@ -1116,3 +1116,377 @@ button, input, select, textarea {
     opacity: 0.045;
   }
 }
+
+/* ============================================================
+   Cream & Orange Split-Screen Register Page Theme (Scoped)
+   ============================================================ */
+.register-page {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(400px, 47%) 1fr;
+  min-height: calc(100vh - 70px);
+  width: 100%;
+  overflow-x: hidden;
+  background: linear-gradient(180deg, #fdf9f3 0%, #f8efe2 100%);
+}
+
+/* Left Side: Food Photography & Branding */
+.register-hero {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 2.75rem 2.5rem;
+  color: #ffffff;
+  overflow: hidden;
+  min-height: 100%;
+  background-color: #23140b;
+}
+
+.register-hero-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  transform: scale(1.02);
+  transition: transform 0.8s ease;
+}
+
+.register-hero:hover .register-hero-img {
+  transform: scale(1.05);
+}
+
+.register-hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    170deg,
+    rgba(24, 13, 6, 0.56) 0%,
+    rgba(24, 13, 6, 0.64) 45%,
+    rgba(18, 9, 4, 0.90) 100%
+  );
+  z-index: 1;
+}
+
+.register-hero-top,
+.register-hero-bottom {
+  position: relative;
+  z-index: 2;
+}
+
+.register-hero-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.register-hero-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #f97316 0%, #f59e0b 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  box-shadow: 0 10px 22px -6px rgba(234, 88, 12, 0.55);
+  flex-shrink: 0;
+}
+
+.register-hero-brand-name {
+  font-family: var(--font-family-heading);
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.register-hero-brand-sub {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: #fde68a;
+  letter-spacing: 0.02em;
+}
+
+.register-hero-bottom {
+  max-width: 480px;
+}
+
+.register-hero-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: var(--radius-pill);
+  background: rgba(249, 115, 22, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  margin-bottom: 1rem;
+  backdrop-filter: blur(6px);
+}
+
+.register-hero-title {
+  font-family: var(--font-family-heading);
+  font-size: clamp(1.85rem, 2.8vw, 2.5rem);
+  font-weight: 800;
+  line-height: 1.15;
+  color: #ffffff;
+  margin-bottom: 0.85rem;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
+}
+
+.register-hero-accent {
+  color: #fbbf24;
+}
+
+.register-hero-desc {
+  font-size: 1rem;
+  line-height: 1.55;
+  color: rgba(255, 247, 237, 0.9);
+  margin-bottom: 1.4rem;
+}
+
+.register-hero-features {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.register-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.8rem;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff7ed;
+  font-size: 0.8rem;
+  font-weight: 500;
+  backdrop-filter: blur(8px);
+}
+
+.register-hero-chip svg {
+  color: #fbbf24;
+}
+
+/* Right Side: Clean White Registration Panel */
+.register-form-pane {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 2.25rem 2rem;
+  background:
+    radial-gradient(circle at 90% 10%, rgba(251, 191, 36, 0.16) 0%, transparent 45%),
+    radial-gradient(circle at 10% 90%, rgba(249, 115, 22, 0.1) 0%, transparent 45%),
+    linear-gradient(180deg, #fdf9f3 0%, #f8efe2 100%);
+}
+
+.register-card {
+  width: 100%;
+  max-width: 520px;
+  background: #ffffff;
+  border: 1px solid rgba(180, 120, 70, 0.14);
+  border-radius: 24px;
+  padding: 2.25rem 2.1rem;
+  box-shadow:
+    0 22px 48px -14px rgba(92, 51, 23, 0.12),
+    0 6px 18px -6px rgba(234, 88, 12, 0.08);
+  position: relative;
+  overflow: hidden;
+}
+
+.register-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #f97316, #fbbf24, #ea580c);
+}
+
+.register-card-header {
+  margin-bottom: 1.5rem;
+}
+
+.register-card-title {
+  font-family: var(--font-family-heading);
+  font-size: 1.7rem;
+  font-weight: 800;
+  color: #2d1810;
+  margin-bottom: 0.3rem;
+}
+
+.register-card-subtitle {
+  color: #7c5d4a;
+  font-size: 0.94rem;
+}
+
+.register-alert-success {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #047857;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  font-size: 0.88rem;
+  margin-bottom: 1.25rem;
+}
+
+.register-role-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.6rem;
+}
+
+.register-role-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  padding: 0.65rem 0.6rem;
+  background: #fcf9f5;
+  border: 1.5px solid #eadfd3;
+  border-radius: 12px;
+  color: #5c3d2e;
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.register-role-pill:hover {
+  border-color: #fdba74;
+  background: #fffaf3;
+  transform: translateY(-1px);
+}
+
+.register-role-pill:focus-visible {
+  outline: 2px solid #ea580c;
+  outline-offset: 2px;
+}
+
+.register-role-pill.is-active {
+  background: linear-gradient(180deg, #fff7ed 0%, #ffedd5 100%);
+  border-color: #f97316;
+  color: #c2410c;
+  box-shadow: 0 5px 14px -6px rgba(234, 88, 12, 0.3);
+}
+
+.register-grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.9rem;
+}
+
+.register-staff-box {
+  background: #fffbeb;
+  border: 1px solid rgba(245, 158, 11, 0.38);
+  border-radius: 14px;
+  padding: 0.95rem 1rem;
+  margin-bottom: 1.15rem;
+}
+
+.register-staff-label {
+  color: #b45309;
+}
+
+.register-staff-hint {
+  display: block;
+  margin-top: 0.45rem;
+  font-size: 0.78rem;
+  color: #7c5d4a;
+}
+
+.register-field-hint {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.76rem;
+  color: #b91c1c;
+  font-weight: 500;
+}
+
+.register-spin {
+  animation: registerSpin 0.9s linear infinite;
+}
+
+@keyframes registerSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+.register-footer-copy {
+  margin-top: 1.25rem;
+  text-align: center;
+  font-size: 0.78rem;
+  color: #7c5d4a;
+}
+
+/* Tablet breakpoint */
+@media (max-width: 1024px) {
+  .register-page {
+    grid-template-columns: minmax(320px, 42%) 1fr;
+  }
+  .register-hero {
+    padding: 2rem 1.75rem;
+  }
+  .register-form-pane {
+    padding: 1.75rem 1.25rem;
+  }
+  .register-card {
+    padding: 1.85rem 1.5rem;
+  }
+}
+
+/* Mobile breakpoint */
+@media (max-width: 820px) {
+  .register-page {
+    grid-template-columns: 1fr;
+    min-height: auto;
+  }
+  .register-hero {
+    min-height: 235px;
+    padding: 1.5rem 1.25rem;
+    gap: 1.25rem;
+  }
+  .register-hero-title {
+    font-size: 1.5rem;
+    margin-bottom: 0.45rem;
+  }
+  .register-hero-desc {
+    font-size: 0.88rem;
+    margin-bottom: 0.85rem;
+  }
+  .register-form-pane {
+    padding: 1.35rem 1rem 2rem;
+  }
+  .register-card {
+    padding: 1.65rem 1.25rem;
+    border-radius: 20px;
+  }
+}
+
+@media (max-width: 540px) {
+  .register-grid-2 {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .register-role-grid {
+    grid-template-columns: 1fr;
+    gap: 0.5rem;
+  }
+  .register-hero-features {
+    display: none;
+  }
+}
