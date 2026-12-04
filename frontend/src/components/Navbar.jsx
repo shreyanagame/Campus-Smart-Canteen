@@ -1,11 +1,13 @@
 import React from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { UtensilsCrossed, LogOut, ClipboardList, Utensils, ShieldCheck } from 'lucide-react';
 
 const Navbar = () => {
   const { user, logout, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isLoginPage = location.pathname === '/login';
 
   const handleLogout = () => {
     logout();
@@ -42,7 +44,7 @@ const Navbar = () => {
   const isStaff = user?.role === 'staff' || isAdmin;
 
   return (
-    <nav className="navbar">
+    <nav className={`navbar ${isLoginPage ? 'navbar--cream' : ''}`}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '2rem' }}>
         <Link to="/" className="navbar-brand">
           <div className="brand-icon">
@@ -92,12 +94,12 @@ const Navbar = () => {
           <>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: '1.2' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span style={{ fontWeight: 600, fontSize: '0.95rem' }}>{user.name}</span>
+                <span className={isLoginPage ? 'navbar--cream-user-name' : ''} style={{ fontWeight: 600, fontSize: '0.95rem' }}>{user.name}</span>
                 <span className={`badge ${getRoleBadgeClass(user.role)}`}>
                   {getRoleLabel(user.role)}
                 </span>
               </div>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>{user.email}</span>
+              <span className={isLoginPage ? 'navbar--cream-user-email' : ''} style={{ fontSize: '0.75rem', color: isLoginPage ? undefined : 'var(--text-dim)' }}>{user.email}</span>
             </div>
 
             <button
