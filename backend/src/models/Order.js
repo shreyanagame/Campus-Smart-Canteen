@@ -43,7 +43,7 @@ const orderSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: {
-        values: ['confirmed', 'completed', 'cancelled'],
+        values: ['pending', 'confirmed', 'completed', 'cancelled'],
         message: '{VALUE} is not a valid order status'
       },
       default: 'confirmed'

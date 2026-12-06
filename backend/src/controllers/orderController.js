@@ -1,6 +1,8 @@
 const crypto = require('crypto');
 const Order = require('../models/Order');
 const FoodItem = require('../models/FoodItem');
+const User = require('../models/User');
+const { notifyNewOrder } = require('../services/notificationService');
 
 /**
  * Generate a unique coupon code with format CANTEEN-XXXXXX
@@ -69,6 +71,9 @@ const createOrder = async (req, res, next) => {
     const populatedOrder = await Order.findById(order._id)
       .populate('foodItem', 'name category price portionUnit description')
       .populate('user', 'name email role department');
+
+    // Trigger automated notification for Staff on successful Student/Faculty order
+    await notifyNewOrder(order, foodItem, req.user);
 
     return res.status(201).json({
       success: true,
@@ -229,10 +234,116 @@ const getActivePreordersSummary = async (req, res, next) => {
   }
 };
 
+// @desc    Get all pre-orders placed by Students and Faculty (Staff/Admin Order Management)
+// @route   GET /api/orders
+// @access  Private (Staff, Admin)
+const getAllOrders = async (req, res, next) => {
+  try {
+    const { status } = req.query;
+    const campusUserIds = await User.find({
+      role: { $in: ['student', 'faculty'] }
+    }).distinct('_id');
+
+    const filter = {
+      user: { $in: campusUserIds }
+    };
+
+    if (status && status !== 'all') {
+      filter.status = status;
+    }
+
+    const orders = await Order.find(filter)
+      .populate('foodItem', 'name category price portionUnit servingPeriod')
+      .populate('user', 'name email role department')
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: orders.length,
+      orders
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Update pre-order status (Pending -> Confirmed -> Completed)
+// @route   PUT /api/orders/:id/status
+// @access  Private (Staff, Admin)
+const updateOrderStatus = async (req, res, next) => {
+  try {
+    const { status } = req.body;
+    const order = await Order.findById(req.params.id);
+
+    if (!order) {
+      return res.status(404).json({
+        success: false,
+        message: 'Order not found'
+      });
+    }
+
+    if (order.status === 'cancelled') {
+      return res.status(400).json({
+        success: false,
+        message: 'Cancelled orders are preserved in history and cannot be modified'
+      });
+    }
+
+    if (order.status === 'completed') {
+      return res.status(400).json({
+        success: false,
+        message: 'Completed orders are already finalized and cannot be modified'
+      });
+    }
+
+    if (status === order.status) {
+      const sameOrder = await Order.findById(order._id)
+        .populate('foodItem', 'name category price portionUnit servingPeriod')
+        .populate('user', 'name email role department');
+
+      return res.status(200).json({
+        success: true,
+        message: `Order status is already ${order.status}`,
+        order: sameOrder
+      });
+    }
+
+    const allowedTransitions = {
+      pending: ['confirmed', 'completed'],
+      confirmed: ['completed']
+    };
+
+    const validNext = allowedTransitions[order.status] || [];
+    if (!validNext.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: `Invalid status transition from "${order.status}" to "${status}". Permitted workflow: Pending → Confirmed → Completed.`
+      });
+    }
+
+    order.status = status;
+    await order.save();
+
+    const populatedOrder = await Order.findById(order._id)
+      .populate('foodItem', 'name category price portionUnit servingPeriod')
+      .populate('user', 'name email role department');
+
+    return res.status(200).json({
+      success: true,
+      message: `Order status updated to "${status}" successfully`,
+      order: populatedOrder
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   createOrder,
   getMyOrders,
+  getAllOrders,
   getOrderById,
+  updateOrderStatus,
   cancelOrder,
   getActivePreordersSummary
 };

@@ -218,8 +218,18 @@ export const orderService = {
       method: 'POST',
       body: JSON.stringify(orderData)
     }),
+  getAll: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    const url = query ? `${API_ENDPOINTS.ORDERS}?${query}` : API_ENDPOINTS.ORDERS;
+    return apiRequest(url, { method: 'GET' });
+  },
   getMyOrders: () => apiRequest(API_ENDPOINTS.MY_ORDERS, { method: 'GET' }),
   getOrderById: (id) => apiRequest(`${API_ENDPOINTS.ORDERS}/${id}`, { method: 'GET' }),
+  updateStatus: (id, status) =>
+    apiRequest(`${API_ENDPOINTS.ORDERS}/${id}/status`, {
+      method: 'PUT',
+      body: JSON.stringify({ status })
+    }),
   cancel: (id) =>
     apiRequest(`${API_ENDPOINTS.ORDERS}/${id}/cancel`, {
       method: 'PUT'
@@ -228,4 +238,25 @@ export const orderService = {
     const url = date ? `${API_ENDPOINTS.ORDERS_SUMMARY}?date=${date}` : API_ENDPOINTS.ORDERS_SUMMARY;
     return apiRequest(url, { method: 'GET' });
   }
+};
+
+export const notificationService = {
+  getAll: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    const url = query ? `${API_ENDPOINTS.NOTIFICATIONS}?${query}` : API_ENDPOINTS.NOTIFICATIONS;
+    return apiRequest(url, { method: 'GET' });
+  },
+  getUnreadCount: () => apiRequest(`${API_ENDPOINTS.NOTIFICATIONS}/unread-count`, { method: 'GET' }),
+  markAsRead: (id) =>
+    apiRequest(`${API_ENDPOINTS.NOTIFICATIONS}/${id}/read`, {
+      method: 'PUT'
+    }),
+  markAllAsRead: () =>
+    apiRequest(`${API_ENDPOINTS.NOTIFICATIONS}/read-all`, {
+      method: 'PUT'
+    }),
+  delete: (id) =>
+    apiRequest(`${API_ENDPOINTS.NOTIFICATIONS}/${id}`, {
+      method: 'DELETE'
+    })
 };

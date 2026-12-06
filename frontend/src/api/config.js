@@ -44,5 +44,8 @@ export const API_ENDPOINTS = {
   // Pre-Orders
   ORDERS: `${API_BASE_URL}/api/orders`,
   MY_ORDERS: `${API_BASE_URL}/api/orders/my-orders`,
-  ORDERS_SUMMARY: `${API_BASE_URL}/api/orders/summary`
+  ORDERS_SUMMARY: `${API_BASE_URL}/api/orders/summary`,
+
+  // Notifications
+  NOTIFICATIONS: `${API_BASE_URL}/api/notifications`
 };

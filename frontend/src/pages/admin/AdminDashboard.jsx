@@ -7,6 +7,7 @@ import {
   wasteActionService
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import NotificationBell from '../../components/NotificationBell';
 import {
   BarChart3,
   TrendingDown,
@@ -590,7 +591,8 @@ const AdminDashboard = () => {
         </div>
 
         {/* Quick Access to Canteen Menu & Staff Operations */}
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <NotificationBell />
           <Link
             to="/student"
             className="btn btn-secondary btn-sm"

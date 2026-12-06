@@ -3,12 +3,18 @@ const router = express.Router();
 const {
   createOrder,
   getMyOrders,
+  getAllOrders,
   getOrderById,
+  updateOrderStatus,
   cancelOrder,
   getActivePreordersSummary
 } = require('../controllers/orderController');
 const { protect, authorizeRoles } = require('../middleware/authMiddleware');
-const { validateCreateOrder } = require('../middleware/validate');
+const {
+  validateCreateOrder,
+  validateOrdersQuery,
+  validateUpdateOrderStatus
+} = require('../middleware/validate');
 
 // All order routes require authentication
 router.use(protect);
@@ -17,8 +23,10 @@ router.use(protect);
 router.post('/', validateCreateOrder, createOrder);
 router.get('/my-orders', getMyOrders);
 
-// Kitchen demand summary (Staff and Admin only)
+// Kitchen demand summary & staff order management (Staff and Admin only)
 router.get('/summary', authorizeRoles('staff', 'admin'), getActivePreordersSummary);
+router.get('/', authorizeRoles('staff', 'admin'), validateOrdersQuery, getAllOrders);
+router.put('/:id/status', authorizeRoles('staff', 'admin'), validateUpdateOrderStatus, updateOrderStatus);
 
 // Individual order inspection & cancellation
 router.get('/:id', getOrderById);

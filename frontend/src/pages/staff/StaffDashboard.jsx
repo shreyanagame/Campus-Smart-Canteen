@@ -1,11 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
 import {
   dailyRecordService,
   foodItemService,
-  forecastService
+  forecastService,
+  orderService
 } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import NotificationBell from '../../components/NotificationBell';
 import {
   ClipboardList,
   UploadCloud,
@@ -30,7 +31,8 @@ import {
   EyeOff,
   Clock,
   Sparkles,
-  Target
+  Receipt,
+  RefreshCw
 } from 'lucide-react';
 
 const StaffDashboard = () => {
@@ -120,6 +122,14 @@ const StaffDashboard = () => {
   const [editRecordError, setEditRecordError] = useState('');
   const [savingEditRecord, setSavingEditRecord] = useState(false);
 
+  // Order Management & History State
+  const [staffOrders, setStaffOrders] = useState([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [ordersError, setOrdersError] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [updatingOrderId, setUpdatingOrderId] = useState(null);
+  const [orderActionSuccess, setOrderActionSuccess] = useState('');
+
   // Categories and Serving Periods list
   const categoryOptions = ['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'Beverages', 'Dessert', 'Other'];
   const servingPeriodOptions = ['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'All-Day'];
@@ -189,11 +199,34 @@ const StaffDashboard = () => {
     }
   };
 
+  // Fetch Student & Faculty Orders for Order Management & History
+  const loadStaffOrders = async () => {
+    try {
+      setLoadingOrders(true);
+      setOrdersError('');
+      const res = await orderService.getAll();
+      if (res.success && Array.isArray(res.orders)) {
+        setStaffOrders(res.orders);
+      }
+    } catch (err) {
+      setOrdersError(err.message || 'Failed to load orders from database.');
+    } finally {
+      setLoadingOrders(false);
+    }
+  };
+
   useEffect(() => {
     loadFoodItems();
     loadDailySummary(recordDate);
     loadRecommendations(recDate);
+    loadStaffOrders();
   }, []);
+
+  useEffect(() => {
+    if (activeTab === 'orders') {
+      loadStaffOrders();
+    }
+  }, [activeTab]);
 
   // Fetch weekly records history (past 7 days)
   const loadWeeklyRecords = async () => {
@@ -719,34 +752,77 @@ const StaffDashboard = () => {
     return matchesSearch && matchesCat && matchesAvail;
   });
 
+  // Update Order Status (Pending -> Confirmed -> Completed)
+  const handleUpdateOrderStatus = async (orderId, newStatus) => {
+    try {
+      setUpdatingOrderId(orderId);
+      setOrdersError('');
+      setOrderActionSuccess('');
+      const res = await orderService.updateStatus(orderId, newStatus);
+      if (res.success && res.order) {
+        setStaffOrders((prev) =>
+          prev.map((o) => (o._id === orderId ? res.order : o))
+        );
+        setOrderActionSuccess(`Order ${res.order.couponCode || orderId} status updated to ${newStatus}.`);
+      }
+    } catch (err) {
+      setOrdersError(err.message || 'Failed to update order status.');
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  // Filtered Orders for Staff Order Management & History
+  const filteredStaffOrders = useMemo(() => {
+    if (orderStatusFilter === 'all') return staffOrders;
+    return staffOrders.filter((o) => o.status === orderStatusFilter);
+  }, [staffOrders, orderStatusFilter]);
+
+  const orderStatusCounts = useMemo(() => {
+    const counts = { all: staffOrders.length, pending: 0, confirmed: 0, completed: 0, cancelled: 0 };
+    staffOrders.forEach((o) => {
+      if (counts[o.status] !== undefined) {
+        counts[o.status] += 1;
+      }
+    });
+    return counts;
+  }, [staffOrders]);
+
+  const getOrderStatusBadge = (status) => {
+    switch (status) {
+      case 'pending':
+        return <span className="badge badge-staff">Pending</span>;
+      case 'confirmed':
+        return <span className="badge badge-faculty" style={{ background: 'rgba(16, 185, 129, 0.18)', color: '#34d399' }}>Confirmed</span>;
+      case 'completed':
+        return <span className="badge badge-student">Completed</span>;
+      case 'cancelled':
+        return <span className="badge badge-staff" style={{ background: 'rgba(244, 63, 94, 0.2)', color: '#fca5a5' }}>Cancelled</span>;
+      default:
+        return <span className="badge badge-demo">{status}</span>;
+    }
+  };
+
   return (
     <div className="page-container">
-      {/* Header */}
-      <div style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
+      {/* Compact Welcome Banner */}
+      <div style={{ marginBottom: '1.25rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.85rem' }}>
+        <div style={{ flex: '1 1 420px', minWidth: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.3rem', flexWrap: 'wrap' }}>
             <span className="badge badge-staff">Canteen Staff Operations</span>
             <span className="badge badge-student">Signed in: {user?.name}</span>
             {user?.role === 'admin' && (
               <span className="badge badge-admin">Admin Privileges Active</span>
             )}
           </div>
-          <h1 style={{ fontSize: '2rem' }}>Kitchen & Daily Operations Dashboard</h1>
-          <p style={{ color: 'var(--text-muted)' }}>
-            Log daily food preparation, sales, and discarded waste, track waste percentages with rule-based suggestions, review historical records, and manage canteen menu items.
+          <h1 style={{ fontSize: '1.65rem', lineHeight: 1.25, marginBottom: '0.25rem' }}>Welcome to Staff Panel</h1>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', lineHeight: 1.45 }}>
+            Manage food items, update availability, record daily preparation and monitor canteen operations.
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-          <Link
-            to="/admin"
-            className="btn btn-secondary btn-sm"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-            title="View weekly reduction scorecards and action boards"
-          >
-            <Target size={15} />
-            <span>Reduction Tracker</span>
-          </Link>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <NotificationBell />
         </div>
       </div>
 
@@ -774,6 +850,13 @@ const StaffDashboard = () => {
           Food Item Management ({foodItems.length})
         </button>
         <button
+          className={`tab-btn ${activeTab === 'orders' ? 'active' : ''}`}
+          onClick={() => setActiveTab('orders')}
+        >
+          <Receipt size={16} style={{ display: 'inline', marginRight: '6px' }} />
+          Order Management & History ({staffOrders.length})
+        </button>
+        <button
           className={`tab-btn ${activeTab === 'recommendations' ? 'active' : ''}`}
           onClick={() => setActiveTab('recommendations')}
         >
@@ -791,7 +874,7 @@ const StaffDashboard = () => {
 
       {/* TAB 1: Food Waste Entry */}
       {activeTab === 'entry' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(300px, 600px) 1fr', gap: '2rem' }}>
+        <div className="staff-split-grid">
           <div className="card">
             <h2 style={{ fontSize: '1.3rem', marginBottom: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <ClipboardList size={20} color="var(--color-primary)" />
@@ -813,7 +896,7 @@ const StaffDashboard = () => {
             )}
 
             <form onSubmit={handleRecordSubmit}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem' }}>
+              <div className="staff-form-row-3">
                 <div className="form-group">
                   <label className="form-label">Service Date *</label>
                   <input
@@ -894,7 +977,7 @@ const StaffDashboard = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+              <div className="staff-form-row-3" style={{ marginBottom: '1rem' }}>
                 <div className="form-group" style={{ marginBottom: 0 }}>
                   <label className="form-label">Quantity Prepared *</label>
                   <input
@@ -1635,7 +1718,7 @@ const StaffDashboard = () => {
 
       {/* TAB 5: Food Item Management (Manual Food Item Entry, Edit, Delete, Availability Toggle) */}
       {activeTab === 'menu' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(320px, 440px) 1fr', gap: '2rem' }}>
+        <div className="staff-menu-split">
           {/* Add New Food Item Form */}
           <div className="card">
             <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -1676,7 +1759,7 @@ const StaffDashboard = () => {
                 </span>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="staff-form-row-2">
                 <div className="form-group">
                   <label className="form-label">Category *</label>
                   <select
@@ -1710,7 +1793,7 @@ const StaffDashboard = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div className="staff-form-row-2">
                 <div className="form-group">
                   <label className="form-label">Price (₹) *</label>
                   <input
@@ -1962,6 +2045,176 @@ const StaffDashboard = () => {
         </div>
       )}
 
+      {/* TAB 6: Order Management & History */}
+      {activeTab === 'orders' && (
+        <div className="card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.25rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.3rem', display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
+                <Receipt size={20} color="var(--color-primary)" />
+                <span>Order Management & History</span>
+              </h2>
+              <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
+                View Student and Faculty pre-orders and advance order fulfillment status (Pending → Confirmed → Completed).
+              </p>
+            </div>
+
+            <button
+              id="refresh-staff-orders-btn"
+              type="button"
+              className="btn btn-secondary btn-sm"
+              onClick={loadStaffOrders}
+              disabled={loadingOrders}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
+            >
+              <RefreshCw size={14} className={loadingOrders ? 'animate-spin' : ''} />
+              <span>{loadingOrders ? 'Refreshing...' : 'Refresh'}</span>
+            </button>
+          </div>
+
+          {/* Status Filters */}
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1.25rem' }}>
+            {[
+              { key: 'all', label: `All Orders (${orderStatusCounts.all})` },
+              { key: 'pending', label: `Pending (${orderStatusCounts.pending})` },
+              { key: 'confirmed', label: `Confirmed (${orderStatusCounts.confirmed})` },
+              { key: 'completed', label: `Completed (${orderStatusCounts.completed})` },
+              { key: 'cancelled', label: `Cancelled (${orderStatusCounts.cancelled})` }
+            ].map((f) => (
+              <button
+                key={f.key}
+                type="button"
+                className={`btn btn-sm ${orderStatusFilter === f.key ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setOrderStatusFilter(f.key)}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+
+          {ordersError && (
+            <div className="alert alert-error" style={{ marginBottom: '1rem' }}>
+              <AlertCircle size={18} />
+              <span>{ordersError}</span>
+            </div>
+          )}
+
+          {orderActionSuccess && (
+            <div className="alert alert-success" style={{ marginBottom: '1rem' }}>
+              <CheckCircle2 size={18} />
+              <span>{orderActionSuccess}</span>
+            </div>
+          )}
+
+          {loadingOrders && staffOrders.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)' }}>
+              Loading student and faculty orders...
+            </div>
+          ) : filteredStaffOrders.length === 0 ? (
+            <div style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--text-muted)', background: 'var(--bg-elevated)', borderRadius: 'var(--radius-md)' }}>
+              <Receipt size={36} style={{ color: 'var(--text-dim)', margin: '0 auto 0.75rem' }} />
+              <div style={{ fontWeight: 600, fontSize: '1rem', color: 'var(--text-main)', marginBottom: '0.3rem' }}>
+                No Orders Found
+              </div>
+              <div style={{ fontSize: '0.85rem' }}>
+                {orderStatusFilter === 'all'
+                  ? 'No orders have been placed by students or faculty yet.'
+                  : `No orders with status "${orderStatusFilter}".`}
+              </div>
+            </div>
+          ) : (
+            <div className="table-responsive">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Order ID</th>
+                    <th>Student / Faculty</th>
+                    <th>Email</th>
+                    <th>Food Item</th>
+                    <th>Quantity</th>
+                    <th>Total Amount</th>
+                    <th>Order Date & Time</th>
+                    <th>Order Status</th>
+                    <th style={{ textAlign: 'center' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredStaffOrders.map((order) => (
+                    <tr key={order._id}>
+                      <td>
+                        <div style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--text-main)', fontWeight: 600 }}>
+                          {order._id}
+                        </div>
+                        {order.couponCode && (
+                          <div style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--color-accent-cyan)' }}>
+                            {order.couponCode}
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{order.user?.name || 'Unknown User'}</div>
+                        <span
+                          className={`badge ${order.user?.role === 'faculty' ? 'badge-faculty' : 'badge-student'}`}
+                          style={{ fontSize: '0.65rem', padding: '0.1rem 0.45rem', marginTop: '0.2rem' }}
+                        >
+                          {order.user?.role === 'faculty' ? 'Faculty' : 'Student'}
+                        </span>
+                      </td>
+                      <td style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                        {order.user?.email || '—'}
+                      </td>
+                      <td style={{ fontWeight: 600 }}>
+                        {order.foodItem?.name || 'Unknown Item'}
+                      </td>
+                      <td>
+                        {order.quantity} {order.foodItem?.portionUnit || 'portion'}(s)
+                      </td>
+                      <td style={{ fontWeight: 700, color: 'var(--color-primary)' }}>
+                        ₹{order.totalAmount}
+                      </td>
+                      <td style={{ fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+                        <div>{order.createdAt ? new Date(order.createdAt).toLocaleString() : '—'}</div>
+                        {order.pickupDate && (
+                          <div style={{ fontSize: '0.73rem', color: 'var(--text-dim)' }}>
+                            Pickup: {new Date(order.pickupDate).toISOString().split('T')[0]}
+                          </div>
+                        )}
+                      </td>
+                      <td>{getOrderStatusBadge(order.status)}</td>
+                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                        {order.status === 'pending' ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
+                            disabled={updatingOrderId === order._id}
+                            onClick={() => handleUpdateOrderStatus(order._id, 'confirmed')}
+                          >
+                            {updatingOrderId === order._id ? 'Updating...' : 'Confirm Order'}
+                          </button>
+                        ) : order.status === 'confirmed' ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
+                            disabled={updatingOrderId === order._id}
+                            onClick={() => handleUpdateOrderStatus(order._id, 'completed')}
+                          >
+                            {updatingOrderId === order._id ? 'Updating...' : 'Mark Completed'}
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>—</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* EDIT FOOD ITEM MODAL */}
       {editFoodModalItem && (
         <div className="modal-backdrop">
@@ -2155,7 +2408,7 @@ const StaffDashboard = () => {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '1rem', marginBottom: '1rem' }}>
+                <div className="staff-form-row-3" style={{ marginBottom: '1rem' }}>
                   <div className="form-group" style={{ marginBottom: 0 }}>
                     <label className="form-label">Quantity Prepared *</label>
                     <input

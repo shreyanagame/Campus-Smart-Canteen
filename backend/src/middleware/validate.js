@@ -1,4 +1,4 @@
-const { body, validationResult } = require('express-validator');
+const { body, param, query, validationResult } = require('express-validator');
 
 const ALLOWED_DISPOSAL_REASONS = [
   'Over-prepared Batch',
@@ -282,6 +282,49 @@ const validateWasteAction = [
   handleValidationErrors
 ];
 
+const validateNotificationsQuery = [
+  query('unreadOnly')
+    .optional()
+    .isIn(['true', 'false'])
+    .withMessage('unreadOnly must be true or false'),
+  query('type')
+    .optional()
+    .isIn(['new_order', 'low_availability', 'high_waste', 'daily_summary'])
+    .withMessage('Invalid notification type filter'),
+  query('limit')
+    .optional()
+    .isInt({ min: 1, max: 100 })
+    .withMessage('limit must be an integer between 1 and 100'),
+  handleValidationErrors
+];
+
+const validateNotificationId = [
+  param('id')
+    .isMongoId()
+    .withMessage('Invalid notification ID format'),
+  handleValidationErrors
+];
+
+const validateOrdersQuery = [
+  query('status')
+    .optional()
+    .isIn(['all', 'pending', 'confirmed', 'completed', 'cancelled'])
+    .withMessage('Status filter must be one of: all, pending, confirmed, completed, cancelled'),
+  handleValidationErrors
+];
+
+const validateUpdateOrderStatus = [
+  param('id')
+    .isMongoId()
+    .withMessage('Invalid order ID format'),
+  body('status')
+    .notEmpty()
+    .withMessage('Order status is required')
+    .isIn(['pending', 'confirmed', 'completed', 'cancelled'])
+    .withMessage('Status must be one of: pending, confirmed, completed, cancelled'),
+  handleValidationErrors
+];
+
 module.exports = {
   validateRegister,
   validateLogin,
@@ -289,5 +332,9 @@ module.exports = {
   validateDailyRecord,
   validateCreateOrder,
   validateWasteAction,
+  validateNotificationsQuery,
+  validateNotificationId,
+  validateOrdersQuery,
+  validateUpdateOrderStatus,
   handleValidationErrors
 };

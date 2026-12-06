@@ -307,4 +307,144 @@ describe('Meal Pre-Orders Module (Student Pre-Order Persistence)', () => {
       expect(studentRes.body.success).toBe(false);
     });
   });
+
+  describe('4. Staff Order Management & Status Workflow (/api/orders)', () => {
+    let facultyToken;
+    let facultyOrderId;
+    let pendingOrderId;
+
+    beforeAll(async () => {
+      // Register a Faculty user and place a faculty order
+      const facRes = await request(app)
+        .post('/api/auth/register')
+        .send({
+          name: 'Prof. Order Test',
+          email: 'faculty_order@campus.edu',
+          password: 'Password123',
+          role: 'faculty'
+        });
+      facultyToken = facRes.body.token;
+
+      const facOrderRes = await request(app)
+        .post('/api/orders')
+        .set('Authorization', `Bearer ${facultyToken}`)
+        .send({
+          foodItemId: availableItemId,
+          quantity: 1,
+          pickupDate: tomorrowStr
+        });
+      facultyOrderId = facOrderRes.body.order._id;
+
+      // Seed a legacy/pending order directly in MongoDB to test Pending -> Confirmed -> Completed
+      const pendingOrder = await Order.create({
+        user: student1Id,
+        foodItem: availableItemId,
+        quantity: 2,
+        unitPrice: 120,
+        totalAmount: 240,
+        couponCode: 'CANTEEN-PEND01',
+        pickupDate: tomorrowStr,
+        status: 'pending'
+      });
+      pendingOrderId = pendingOrder._id.toString();
+    });
+
+    test('TC-ORDER-15: Student and Faculty are forbidden from viewing all orders (403)', async () => {
+      const sRes = await request(app)
+        .get('/api/orders')
+        .set('Authorization', `Bearer ${student1Token}`);
+      expect(sRes.status).toBe(403);
+
+      const fRes = await request(app)
+        .get('/api/orders')
+        .set('Authorization', `Bearer ${facultyToken}`);
+      expect(fRes.status).toBe(403);
+    });
+
+    test('TC-ORDER-16: Staff can view all Student and Faculty orders including cancelled orders', async () => {
+      const res = await request(app)
+        .get('/api/orders')
+        .set('Authorization', `Bearer ${staffToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+      expect(Array.isArray(res.body.orders)).toBe(true);
+      const ids = res.body.orders.map((o) => o._id.toString());
+      expect(ids).toContain(createdOrder1Id); // cancelled student order preserved
+      expect(ids).toContain(facultyOrderId);  // faculty order
+      expect(ids).toContain(pendingOrderId);  // pending student order
+
+      const facultyOrder = res.body.orders.find((o) => o._id.toString() === facultyOrderId);
+      expect(facultyOrder.user.email).toBe('faculty_order@campus.edu');
+      expect(facultyOrder.user.role).toBe('faculty');
+      expect(facultyOrder.foodItem.name).toBe('Paneer Butter Masala');
+    });
+
+    test('TC-ORDER-17: Staff can filter orders by status (pending, confirmed, cancelled)', async () => {
+      const pendingRes = await request(app)
+        .get('/api/orders?status=pending')
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(pendingRes.status).toBe(200);
+      expect(pendingRes.body.orders.every((o) => o.status === 'pending')).toBe(true);
+
+      const cancelledRes = await request(app)
+        .get('/api/orders?status=cancelled')
+        .set('Authorization', `Bearer ${staffToken}`);
+      expect(cancelledRes.status).toBe(200);
+      expect(cancelledRes.body.orders.some((o) => o._id.toString() === createdOrder1Id)).toBe(true);
+    });
+
+    test('TC-ORDER-18: Student and Faculty cannot update order status (403)', async () => {
+      const sRes = await request(app)
+        .put(`/api/orders/${pendingOrderId}/status`)
+        .set('Authorization', `Bearer ${student1Token}`)
+        .send({ status: 'confirmed' });
+      expect(sRes.status).toBe(403);
+
+      const fRes = await request(app)
+        .put(`/api/orders/${facultyOrderId}/status`)
+        .set('Authorization', `Bearer ${facultyToken}`)
+        .send({ status: 'completed' });
+      expect(fRes.status).toBe(403);
+    });
+
+    test('TC-ORDER-19: Staff can advance Pending -> Confirmed -> Completed and changes persist in MongoDB & student history', async () => {
+      // Pending -> Confirmed
+      const confirmRes = await request(app)
+        .put(`/api/orders/${pendingOrderId}/status`)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({ status: 'confirmed' });
+      expect(confirmRes.status).toBe(200);
+      expect(confirmRes.body.order.status).toBe('confirmed');
+
+      // Confirmed -> Completed
+      const completeRes = await request(app)
+        .put(`/api/orders/${pendingOrderId}/status`)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({ status: 'completed' });
+      expect(completeRes.status).toBe(200);
+      expect(completeRes.body.order.status).toBe('completed');
+
+      // Verify persisted in Student's my-orders history
+      const myOrdersRes = await request(app)
+        .get('/api/orders/my-orders')
+        .set('Authorization', `Bearer ${student1Token}`);
+      const updated = myOrdersRes.body.orders.find((o) => o._id.toString() === pendingOrderId);
+      expect(updated.status).toBe('completed');
+    });
+
+    test('TC-ORDER-20: Cancelled and Completed orders cannot be modified via status endpoint (400)', async () => {
+      const modCancelled = await request(app)
+        .put(`/api/orders/${createdOrder1Id}/status`)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({ status: 'confirmed' });
+      expect(modCancelled.status).toBe(400);
+
+      const modCompleted = await request(app)
+        .put(`/api/orders/${pendingOrderId}/status`)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({ status: 'pending' });
+      expect(modCompleted.status).toBe(400);
+    });
+  });
 });

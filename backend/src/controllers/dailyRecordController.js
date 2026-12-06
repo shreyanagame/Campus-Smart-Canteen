@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const DailyRecord = require('../models/DailyRecord');
 const FoodItem = require('../models/FoodItem');
 const Order = require('../models/Order');
+const { evaluateDailyRecordNotifications } = require('../services/notificationService');
 
 // Helper to normalize any date string to UTC start of day (00:00:00.000)
 const normalizeDate = (dateStr) => {
@@ -205,6 +206,9 @@ const createDailyRecord = async (req, res, next) => {
     const populatedRecord = await DailyRecord.findById(record._id)
       .populate('foodItem', 'name category price portionUnit')
       .populate('createdBy', 'name role email');
+
+    // Evaluate automated Low Food Availability & High Food Waste alerts
+    await evaluateDailyRecordNotifications(record, item);
 
     return res.status(201).json({
       success: true,
@@ -450,6 +454,9 @@ const updateDailyRecord = async (req, res, next) => {
     const updated = await DailyRecord.findById(record._id)
       .populate('foodItem', 'name category price portionUnit')
       .populate('createdBy', 'name role email');
+
+    // Re-evaluate automated Low Food Availability & High Food Waste alerts after update
+    await evaluateDailyRecordNotifications(record, updated.foodItem);
 
     return res.status(200).json({
       success: true,

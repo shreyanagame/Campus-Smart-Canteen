@@ -2,6 +2,15 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { foodItemService, orderService } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
+import breakfastImg from '../../assets/food/breakfast.jpg';
+import lunchImg from '../../assets/food/lunch.jpg';
+import snacksImg from '../../assets/food/snacks.jpg';
+import beveragesImg from '../../assets/food/beverages.jpg';
+import dessertImg from '../../assets/food/dessert.jpg';
+import idliSambarImg from '../../assets/food/idli-sambar.jpg';
+import misalPavImg from '../../assets/food/misal-pav.jpg';
+import pohaImg from '../../assets/food/poha.jpg';
+import chineseBhelImg from '../../assets/food/chinese-bhel.jpg';
 import {
   Utensils,
   Search,
@@ -19,6 +28,153 @@ import {
   XCircle,
   RefreshCw
 } from 'lucide-react';
+
+const CATEGORY_IMAGE_MAP = {
+  Breakfast: breakfastImg,
+  Lunch: lunchImg,
+  Dinner: lunchImg,
+  Snacks: snacksImg,
+  Beverages: beveragesImg,
+  Dessert: dessertImg
+};
+
+const resolveFoodImage = (item) => {
+  if (item?.imageUrl) return item.imageUrl;
+  if (item?.image) return item.image;
+
+  const lowerName = (item?.name || '').toLowerCase();
+
+  // Dish-specific exact matches so distinct items never reuse the same image
+  if (/\bidli\b/.test(lowerName)) {
+    return idliSambarImg;
+  }
+  if (/\bmisal\b/.test(lowerName)) {
+    return misalPavImg;
+  }
+  if (/\bpoha\b/.test(lowerName)) {
+    return pohaImg;
+  }
+  if (/\bchinese\s*bhel\b/.test(lowerName)) {
+    return chineseBhelImg;
+  }
+  if (/\bthali\b/.test(lowerName)) {
+    return lunchImg;
+  }
+
+  // General dish & category matches for any additional menu items
+  if (/\b(chai|tea|coffee|espresso|latte|cappuccino|juice|shake|milkshake|smoothie|lassi|buttermilk|chaas|drink|soda|cola|lemonade|nimbu|mojito|milk)\b/.test(lowerName)) {
+    return beveragesImg;
+  }
+  if (/\b(gulab|jamun|halwa|kheer|cake|pastry|ice\s*cream|brownie|sweet|rasgulla|rasmalai|jalebi|ladoo|barfi|payasam|pudding|dessert|custard)\b/.test(lowerName)) {
+    return dessertImg;
+  }
+  if (/\b(vada\s*pav|pav\s*bhaji|samosa|sandwich|pakora|kachori|burger|pizza|fries|french\s*fries|roll|kathi|puff|patty|cutlet|bhel|chaat|panipuri|momos|nuggets|dhokla|maggi|noodles|pasta)\b/.test(lowerName)) {
+    return snacksImg;
+  }
+  if (/\b(dosa|upma|vada|medu|paratha|uttapam|omelette|pancake|oats|oatmeal|cornflakes|puri|toast|breakfast)\b/.test(lowerName)) {
+    return breakfastImg;
+  }
+  if (/\b(biryani|pulao|paneer|dal|rice|curry|roti|chapati|naan|chole|rajma|khichdi|korma|masala|sabzi|palak|bhindi|kadai|manchurian|fried\s*rice|lunch|dinner|meal|combo)\b/.test(lowerName)) {
+    return lunchImg;
+  }
+
+  return CATEGORY_IMAGE_MAP[item?.category] || null;
+};
+
+const CATEGORY_DESCRIPTION_FALLBACKS = {
+  Breakfast: 'Freshly prepared campus breakfast dish served hot and ready for morning service.',
+  Lunch: 'Wholesome midday meal prepared fresh at the campus kitchen for balanced nutrition.',
+  Dinner: 'Freshly cooked evening meal prepared with quality ingredients at the campus kitchen.',
+  Snacks: 'Light, freshly prepared canteen snack ideal for quick breaks between classes.',
+  Beverages: 'Refreshing canteen beverage freshly prepared and served at the ideal temperature.',
+  Dessert: 'Classic sweet treat freshly prepared at the campus kitchen to complement your meal.'
+};
+
+const getStaffFoodDescription = (item) => {
+  const raw = (item?.description || '').trim();
+  const isComplete = raw.length >= 24 && !/^(with|and|in|on|for|of)\b/i.test(raw);
+  if (isComplete) {
+    return raw;
+  }
+
+  const lowerName = (item?.name || '').toLowerCase();
+  if (/\bidli\b/.test(lowerName)) {
+    return 'Soft steamed rice cakes served hot with flavorful lentil sambar and fresh coconut chutney.';
+  }
+  if (/\bmisal\b/.test(lowerName)) {
+    return 'Spicy sprouted lentil curry topped with crunchy farsan, onions, and toasted buttered pav.';
+  }
+  if (/\bpoha\b/.test(lowerName)) {
+    return 'Steamed flattened rice cooked with mustard seeds, turmeric, onions, and topped with crispy sev.';
+  }
+  if (/\bchinese\s*bhel\b/.test(lowerName)) {
+    return 'Crispy golden fried noodles tossed with shredded cabbage, bell peppers, and tangy schezwan sauce.';
+  }
+  if (/\bthali\b/.test(lowerName)) {
+    return 'Complete Indian meal platter featuring seasonal vegetable curry, dal, steamed rice, rotis, and salad.';
+  }
+
+  return (
+    CATEGORY_DESCRIPTION_FALLBACKS[item?.category] ||
+    'Freshly prepared dish served from the campus canteen kitchen.'
+  );
+};
+
+const StaffFoodCardMedia = ({ item }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const src = resolveFoodImage(item);
+
+  if (!src || imgFailed) {
+    return (
+      <div
+        style={{
+          height: '170px',
+          width: '100%',
+          background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.16) 0%, rgba(19, 29, 51, 0.95) 60%, rgba(30, 44, 76, 1) 100%)',
+          borderBottom: '1px solid var(--border-subtle)',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: '0.45rem',
+          color: 'var(--color-primary)',
+          flexShrink: 0
+        }}
+      >
+        <Utensils size={30} />
+        <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', letterSpacing: '0.03em' }}>
+          {item.category || 'Canteen Dish'}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      style={{
+        height: '170px',
+        width: '100%',
+        overflow: 'hidden',
+        borderBottom: '1px solid var(--border-subtle)',
+        background: 'var(--bg-elevated)',
+        flexShrink: 0
+      }}
+    >
+      <img
+        src={src}
+        alt={item.name}
+        loading="lazy"
+        onError={() => setImgFailed(true)}
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          display: 'block'
+        }}
+      />
+    </div>
+  );
+};
 
 const StudentDashboard = () => {
   const { user } = useAuth();
@@ -39,14 +195,20 @@ const StudentDashboard = () => {
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
 
-  const categories = ['All', 'Breakfast', 'Lunch', 'Snacks', 'Beverages', 'Dessert'];
+  const isStaffView = user?.role === 'staff';
+  const showPreOrdersSection = !isStaffView;
 
-  // Fetch active canteen menu items
+  const categories = isStaffView
+    ? ['All', 'Breakfast', 'Lunch', 'Snacks', 'Dinner', 'Beverages', 'Dessert']
+    : ['All', 'Breakfast', 'Lunch', 'Snacks', 'Beverages', 'Dessert'];
+
+  // Fetch canteen menu items (Staff views all items with availability status; Student/Faculty see available items)
   const fetchMenu = async () => {
     try {
       setLoading(true);
       setError('');
-      const res = await foodItemService.getAll({ isAvailable: 'true' });
+      const params = isStaffView ? {} : { isAvailable: 'true' };
+      const res = await foodItemService.getAll(params);
       if (res.success && Array.isArray(res.data)) {
         setFoodItems(res.data);
       }
@@ -74,17 +236,22 @@ const StudentDashboard = () => {
 
   useEffect(() => {
     fetchMenu();
-    fetchOrders();
-  }, []);
+    if (showPreOrdersSection) {
+      fetchOrders();
+    }
+  }, [isStaffView, showPreOrdersSection]);
+
+  const availableItemsCount = foodItems.filter((item) => item.isAvailable !== false).length;
 
   const filteredItems = foodItems.filter((item) => {
-    const isAvailable = item.isAvailable !== false;
+    const isAvailable = isStaffView ? true : item.isAvailable !== false;
     const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
     const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase());
     return isAvailable && matchesCategory && matchesSearch;
   });
 
   const handleOpenBooking = (item) => {
+    if (isStaffView) return;
     setActiveBookingModal(item);
     setBookingQty(1);
     setBookingPickupDate(new Date().toISOString().split('T')[0]);
@@ -164,49 +331,86 @@ const StudentDashboard = () => {
 
   return (
     <div className="page-container">
-      {/* Staff / Admin Quick Switcher Banner */}
-      {(user?.role === 'staff' || user?.role === 'admin') && (
-        <div className="card" style={{ marginBottom: '1.5rem', background: 'var(--bg-elevated)', borderLeft: '4px solid var(--color-accent-amber)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', padding: '1rem 1.5rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-            <ClipboardList size={22} color="var(--color-accent-amber)" />
-            <div>
-              <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>
-                You are signed in as {user?.role === 'admin' ? 'Administrator' : 'Canteen Staff'}.
+      {isStaffView ? (
+        /* Compact Staff Welcome Banner */
+        <div
+          className="card"
+          style={{
+            marginBottom: '1.25rem',
+            background: 'var(--bg-elevated)',
+            borderLeft: '4px solid var(--color-accent-amber)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '1rem',
+            padding: '1rem 1.35rem'
+          }}
+        >
+          <div style={{ flex: '1 1 360px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.3rem', flexWrap: 'wrap' }}>
+              {getRoleBadge()}
+              <span className="badge badge-demo">Canteen Menu</span>
+            </div>
+            <h1 style={{ fontSize: '1.55rem', marginBottom: '0.2rem', lineHeight: 1.25 }}>Welcome to Staff Panel</h1>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.88rem', lineHeight: 1.45 }}>
+              Manage food items, update availability, record daily preparation and monitor canteen operations.
+            </p>
+          </div>
+          <Link
+            to="/staff"
+            className="btn btn-primary btn-sm"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', flexShrink: 0 }}
+          >
+            <ClipboardList size={15} />
+            <span>Staff Dashboard</span>
+          </Link>
+        </div>
+      ) : (
+        <>
+          {/* Admin Quick Switcher Banner */}
+          {user?.role === 'admin' && (
+            <div className="card" style={{ marginBottom: '1.5rem', background: 'var(--bg-elevated)', borderLeft: '4px solid var(--color-accent-amber)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', padding: '1rem 1.5rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+                <ClipboardList size={22} color="var(--color-accent-amber)" />
+                <div>
+                  <div style={{ fontWeight: 600, fontSize: '0.95rem' }}>
+                    You are signed in as Administrator.
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    Need to create food items, log daily portions, or inspect real food waste analytics?
+                  </div>
+                </div>
               </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                Need to create food items, log daily portions, or inspect real food waste analytics?
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <Link to="/staff" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <ClipboardList size={14} />
+                  <span>Staff Dashboard</span>
+                </Link>
+                <Link to="/admin" className="btn btn-primary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <ShieldCheck size={14} />
+                  <span>Admin Analytics</span>
+                </Link>
               </div>
             </div>
+          )}
+
+          {/* Header Banner */}
+          <div style={{ marginBottom: '2rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
+              {getRoleBadge()}
+              <span className="badge badge-student">[ACTIVE MEAL PRE-ORDERING SYSTEM]</span>
+            </div>
+            <h1 style={{ fontSize: '2rem' }}>Today's Fresh Canteen Menu</h1>
+            <p style={{ color: 'var(--text-muted)' }}>
+              Explore freshly prepared canteen meals, prices, and reserve orders in advance to help kitchen staff avoid food wastage.
+            </p>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <Link to="/staff" className="btn btn-secondary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-              <ClipboardList size={14} />
-              <span>Staff Dashboard</span>
-            </Link>
-            {user?.role === 'admin' && (
-              <Link to="/admin" className="btn btn-primary btn-sm" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}>
-                <ShieldCheck size={14} />
-                <span>Admin Analytics</span>
-              </Link>
-            )}
-          </div>
-        </div>
+        </>
       )}
 
-      {/* Header Banner */}
-      <div style={{ marginBottom: '2rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
-          {getRoleBadge()}
-          <span className="badge badge-student">[ACTIVE MEAL PRE-ORDERING SYSTEM]</span>
-        </div>
-        <h1 style={{ fontSize: '2rem' }}>Today's Fresh Canteen Menu</h1>
-        <p style={{ color: 'var(--text-muted)' }}>
-          Explore freshly prepared canteen meals, prices, and reserve orders in advance to help kitchen staff avoid food wastage.
-        </p>
-      </div>
-
       {/* Search and Category Filter Bar */}
-      <div className="card" style={{ padding: '1rem', marginBottom: '2rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
+      <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: isStaffView ? '1.5rem' : '2rem', display: 'flex', gap: '1rem', flexWrap: 'wrap', alignItems: 'center' }}>
         <div style={{ position: 'relative', flex: '1', minWidth: '220px' }}>
           <Search size={18} style={{ position: 'absolute', left: '1rem', top: '50%', transform: 'translateY(-50%)', color: 'var(--text-dim)' }} />
           <input
@@ -219,7 +423,7 @@ const StudentDashboard = () => {
           />
         </div>
 
-        <div style={{ display: 'flex', gap: '0.4rem', overflowX: 'auto', paddingBottom: '0.2rem' }}>
+        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
           {categories.map((cat) => (
             <button
               key={cat}
@@ -231,6 +435,26 @@ const StudentDashboard = () => {
           ))}
         </div>
       </div>
+
+      {isStaffView && !loading && (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '0.75rem',
+            marginBottom: '1.1rem'
+          }}
+        >
+          <h2 style={{ fontSize: '1.2rem', fontWeight: 700, margin: 0, color: 'var(--text-main)' }}>
+            Today&apos;s Menu
+          </h2>
+          <span className="badge badge-student" style={{ textTransform: 'none', letterSpacing: '0.01em' }}>
+            {availableItemsCount} Available {availableItemsCount === 1 ? 'Item' : 'Items'}
+          </span>
+        </div>
+      )}
 
       {error && (
         <div className="alert alert-error" style={{ marginBottom: '2rem' }}>
@@ -253,48 +477,117 @@ const StudentDashboard = () => {
           </p>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '1.5rem', marginBottom: '3rem' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: '1.5rem', marginBottom: isStaffView ? '2rem' : '3rem', alignItems: 'stretch' }}>
           {filteredItems.map((item) => (
-            <div key={item._id} className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
-                  <span className="badge badge-faculty">{item.category}</span>
-                  <span className={`badge ${item.isAvailable ? 'badge-student' : 'badge-staff'}`}>
-                    {item.isAvailable ? 'Available' : 'Out of Stock'}
-                  </span>
-                </div>
+            isStaffView ? (
+              <div
+                key={item._id}
+                className="card"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  height: '100%',
+                  padding: 0,
+                  overflow: 'hidden'
+                }}
+              >
+                <StaffFoodCardMedia item={item} />
 
-                <h3 style={{ fontSize: '1.2rem', marginBottom: '0.4rem' }}>{item.name}</h3>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1rem', minHeight: '40px' }}>
-                  {item.description || 'Freshly prepared at the campus kitchen.'}
-                </p>
-              </div>
-
-              <div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem' }}>
-                  <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', textTransform: 'capitalize' }}>
-                    Per {item.portionUnit || 'plate'}
-                  </span>
-                  <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-primary)' }}>
-                    ₹{item.price}
-                  </span>
-                </div>
-
-                <button
-                  className="btn btn-primary btn-sm"
-                  style={{ width: '100%' }}
-                  disabled={!item.isAvailable}
-                  onClick={() => handleOpenBooking(item)}
+                <div
+                  style={{
+                    padding: '1.25rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    flex: 1,
+                    justifyContent: 'space-between',
+                    gap: '1rem'
+                  }}
                 >
-                  {item.isAvailable ? 'Pre-Book Portion' : 'Currently Unavailable'}
-                </button>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+                      <span className="badge badge-faculty">{item.category}</span>
+                      <span className={`badge ${item.isAvailable ? 'badge-student' : 'badge-staff'}`}>
+                        {item.isAvailable ? 'Available' : 'Out of Stock'}
+                      </span>
+                    </div>
+
+                    <h3 style={{ fontSize: '1.15rem', fontWeight: 700, lineHeight: 1.35, marginBottom: '0.5rem', color: 'var(--text-main)' }}>
+                      {item.name}
+                    </h3>
+                    <p
+                      style={{
+                        color: 'var(--text-muted)',
+                        fontSize: '0.86rem',
+                        lineHeight: 1.55,
+                        margin: 0
+                      }}
+                    >
+                      {getStaffFoodDescription(item)}
+                    </p>
+                  </div>
+
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      borderTop: '1px solid var(--border-subtle)',
+                      paddingTop: '0.85rem',
+                      marginTop: 'auto'
+                    }}
+                  >
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', textTransform: 'capitalize' }}>
+                      Per {item.portionUnit || 'plate'}
+                    </span>
+                    <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-primary)', textAlign: 'right' }}>
+                      ₹{item.price}
+                    </span>
+                  </div>
+                </div>
               </div>
-            </div>
+            ) : (
+              <div key={item._id} className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
+                    <span className="badge badge-faculty">{item.category}</span>
+                    <span className={`badge ${item.isAvailable ? 'badge-student' : 'badge-staff'}`}>
+                      {item.isAvailable ? 'Available' : 'Out of Stock'}
+                    </span>
+                  </div>
+
+                  <h3 style={{ fontSize: '1.2rem', marginBottom: '0.4rem' }}>{item.name}</h3>
+                  <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1rem', minHeight: '40px' }}>
+                    {item.description || 'Freshly prepared at the campus kitchen.'}
+                  </p>
+                </div>
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem' }}>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', textTransform: 'capitalize' }}>
+                      Per {item.portionUnit || 'plate'}
+                    </span>
+                    <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-primary)' }}>
+                      ₹{item.price}
+                    </span>
+                  </div>
+
+                  <button
+                    className="btn btn-primary btn-sm"
+                    style={{ width: '100%' }}
+                    disabled={!item.isAvailable}
+                    onClick={() => handleOpenBooking(item)}
+                  >
+                    {item.isAvailable ? 'Pre-Book Portion' : 'Currently Unavailable'}
+                  </button>
+                </div>
+              </div>
+            )
           ))}
         </div>
       )}
 
-      {/* Persistent Pre-Orders Section */}
+      {/* Persistent Pre-Orders Section (Hidden for Staff; visible for Student/Faculty) */}
+      {showPreOrdersSection && (
       <div style={{ marginTop: '3rem' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
           <h2 style={{ fontSize: '1.4rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -372,6 +665,7 @@ const StudentDashboard = () => {
           </div>
         )}
       </div>
+      )}
 
       {/* Pre-Booking Modal */}
       {activeBookingModal && (
