@@ -1114,6 +1114,60 @@ describe('Daily Canteen Records Module', () => {
       expect(invalidIdRes.body.success).toBe(false);
     });
   });
+
+  describe('8. Actual Discarded Quantity & Food Waste Entry Disposal Reasons', () => {
+    test('TC-DISC-12: Persists explicit actual discardedQuantity without assuming Discarded = Prepared - Sold', async () => {
+      const res = await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-12-01',
+          foodItem: foodItemAId,
+          servingPeriod: 'Lunch',
+          quantityPrepared: 50,
+          quantitySold: 35,
+          discardedQuantity: 4,
+          disposalReason: 'Unsold',
+          status: 'draft'
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
+      expect(res.body.data.quantityPrepared).toBe(50);
+      expect(res.body.data.quantitySold).toBe(35);
+      expect(res.body.data.discardedQuantity).toBe(4);
+      expect(res.body.data.leftoverQuantity).toBe(15);
+      expect(res.body.data.disposalReason).toBe('Unsold');
+      expect(res.body.data.status).toBe('draft');
+    });
+
+    test('TC-DISC-13: Accepts Overcooked, Spoiled, Expired, Unsold, and Other for Submitted (finalized) records', async () => {
+      const entryReasons = ['Overcooked', 'Spoiled', 'Expired', 'Unsold', 'Other'];
+
+      for (let i = 0; i < entryReasons.length; i++) {
+        const reason = entryReasons[i];
+        const res = await request(app)
+          .post('/api/daily-records')
+          .set('Authorization', `Bearer ${staffToken}`)
+          .send({
+            date: `2026-12-0${i + 2}`,
+            foodItem: foodItemBId,
+            servingPeriod: 'Breakfast',
+            quantityPrepared: 40,
+            quantitySold: 30,
+            discardedQuantity: 3,
+            disposalReason: reason,
+            status: 'finalized'
+          });
+
+        expect(res.status).toBe(201);
+        expect(res.body.success).toBe(true);
+        expect(res.body.data.disposalReason).toBe(reason);
+        expect(res.body.data.discardedQuantity).toBe(3);
+        expect(res.body.data.status).toBe('finalized');
+      }
+    });
+  });
 });
 
 

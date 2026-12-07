@@ -2,8 +2,10 @@ const mongoose = require('mongoose');
 const DailyRecord = require('../models/DailyRecord');
 const FoodItem = require('../models/FoodItem');
 
-// Helper to normalize date filter
-const getDateFilter = (startDate, endDate) => {
+const ALLOWED_FILTER_PERIODS = ['Breakfast', 'Lunch', 'Snacks'];
+
+// Helper to normalize date, foodItem, and servingPeriod filters
+const buildAnalyticsFilter = ({ startDate, endDate, foodItem, servingPeriod }) => {
   const filter = {};
   if (startDate || endDate) {
     filter.date = {};
@@ -18,22 +20,27 @@ const getDateFilter = (startDate, endDate) => {
       filter.date.$lte = end;
     }
   }
+  if (foodItem && mongoose.Types.ObjectId.isValid(foodItem)) {
+    filter.foodItem = new mongoose.Types.ObjectId(foodItem);
+  }
+  if (servingPeriod && ALLOWED_FILTER_PERIODS.includes(servingPeriod)) {
+    filter.servingPeriod = servingPeriod;
+  }
   return filter;
 };
+
+// Backwards-compatible alias
+const getDateFilter = (startDate, endDate) => buildAnalyticsFilter({ startDate, endDate });
 
 // @desc    Get overall food waste & canteen operations summary
 // @route   GET /api/analytics/overview
 // @access  Private (Staff, Admin)
 const getOverview = async (req, res, next) => {
   try {
-    const { startDate, endDate, foodItem } = req.query;
-    const matchFilter = getDateFilter(startDate, endDate);
+    const { startDate, endDate, foodItem, servingPeriod } = req.query;
+    const matchFilter = buildAnalyticsFilter({ startDate, endDate, foodItem, servingPeriod });
 
-    if (foodItem && mongoose.Types.ObjectId.isValid(foodItem)) {
-      matchFilter.foodItem = new mongoose.Types.ObjectId(foodItem);
-    }
-
-    const records = await DailyRecord.find(matchFilter).populate('foodItem');
+    const records = await DailyRecord.find(matchFilter).populate('foodItem').sort({ date: -1 });
 
     let totalPrepared = 0;
     let totalSold = 0;
@@ -86,11 +93,107 @@ const getOverview = async (req, res, next) => {
       ? 'Notice: Actual discarded food quantities were recorded as 0 or not separately reported. Leftover food is reported separately and should not be assumed to be 100% discarded waste.'
       : 'Actual discarded food data is tracked separately from leftover portions.';
 
+    // Previous equivalent period comparison using actual stored records
+    const computePeriodRates = (recs) => {
+      let prep = 0;
+      let sold = 0;
+      let disc = 0;
+      recs.forEach((r) => {
+        prep += r.quantityPrepared || 0;
+        sold += r.quantitySold || 0;
+        disc += r.discardedQuantity || 0;
+      });
+      const rate = prep > 0 ? Number(((disc / prep) * 100).toFixed(2)) : 0;
+      return {
+        recordCount: recs.length,
+        totalPrepared: prep,
+        totalSold: sold,
+        totalDiscarded: disc,
+        wastePercentage: rate
+      };
+    };
+
+    const formatIso = (d) => d.toISOString().split('T')[0];
+    let previousPeriodComparison = {
+      hasPreviousData: false,
+      direction: 'insufficient_data',
+      comparisonLabel: 'No prior period records available',
+      currentPeriod: null,
+      previousPeriod: null,
+      rateDelta: null
+    };
+
+    const nonDateFilter = buildAnalyticsFilter({ foodItem, servingPeriod });
+
+    if (startDate && endDate) {
+      const curStart = new Date(startDate);
+      curStart.setUTCHours(0, 0, 0, 0);
+      const curEnd = new Date(endDate);
+      curEnd.setUTCHours(23, 59, 59, 999);
+      const daySpan = Math.max(1, Math.round((curEnd.getTime() - curStart.getTime() + 1) / 86400000));
+
+      const prevEnd = new Date(curStart.getTime() - 1);
+      const prevStart = new Date(curStart);
+      prevStart.setUTCDate(prevStart.getUTCDate() - daySpan);
+      prevStart.setUTCHours(0, 0, 0, 0);
+
+      const prevRecords = await DailyRecord.find({
+        ...nonDateFilter,
+        date: { $gte: prevStart, $lte: prevEnd }
+      });
+
+      const curStats = computePeriodRates(records);
+      const prevStats = computePeriodRates(prevRecords);
+      const hasPrev = prevRecords.length > 0 && prevStats.totalPrepared > 0 && curStats.totalPrepared > 0;
+      const delta = hasPrev ? Number((curStats.wastePercentage - prevStats.wastePercentage).toFixed(2)) : null;
+
+      previousPeriodComparison = {
+        hasPreviousData: hasPrev,
+        direction: !hasPrev ? 'insufficient_data' : delta > 0 ? 'increased' : delta < 0 ? 'decreased' : 'unchanged',
+        comparisonLabel: `${daySpan}-day equivalent period`,
+        currentPeriod: { startDate: formatIso(curStart), endDate: formatIso(curEnd), ...curStats },
+        previousPeriod: { startDate: formatIso(prevStart), endDate: formatIso(prevEnd), ...prevStats },
+        rateDelta: delta
+      };
+    } else if (records.length > 0) {
+      // Anchor consecutive 7-day comparison on the latest recorded date in filtered dataset
+      const latestDate = new Date(records[0].date);
+      latestDate.setUTCHours(0, 0, 0, 0);
+      const curEnd = new Date(latestDate);
+      curEnd.setUTCHours(23, 59, 59, 999);
+      const curStart = new Date(latestDate);
+      curStart.setUTCDate(curStart.getUTCDate() - 6);
+      curStart.setUTCHours(0, 0, 0, 0);
+
+      const prevEnd = new Date(curStart.getTime() - 1);
+      const prevStart = new Date(curStart);
+      prevStart.setUTCDate(prevStart.getUTCDate() - 7);
+      prevStart.setUTCHours(0, 0, 0, 0);
+
+      const curWindowRecs = records.filter((r) => r.date >= curStart && r.date <= curEnd);
+      const prevWindowRecs = records.filter((r) => r.date >= prevStart && r.date <= prevEnd);
+
+      const curStats = computePeriodRates(curWindowRecs);
+      const prevStats = computePeriodRates(prevWindowRecs);
+      const hasPrev = prevWindowRecs.length > 0 && prevStats.totalPrepared > 0 && curStats.totalPrepared > 0;
+      const delta = hasPrev ? Number((curStats.wastePercentage - prevStats.wastePercentage).toFixed(2)) : null;
+
+      previousPeriodComparison = {
+        hasPreviousData: hasPrev,
+        direction: !hasPrev ? 'insufficient_data' : delta > 0 ? 'increased' : delta < 0 ? 'decreased' : 'unchanged',
+        comparisonLabel: 'Latest 7-day window vs previous 7 days',
+        currentPeriod: { startDate: formatIso(curStart), endDate: formatIso(curEnd), ...curStats },
+        previousPeriod: { startDate: formatIso(prevStart), endDate: formatIso(prevEnd), ...prevStats },
+        rateDelta: delta
+      };
+    }
+
     return res.status(200).json({
       success: true,
       period: {
         startDate: startDate || (records.length ? records[records.length - 1].date.toISOString().split('T')[0] : null),
-        endDate: endDate || (records.length ? records[0].date.toISOString().split('T')[0] : null)
+        endDate: endDate || (records.length ? records[0].date.toISOString().split('T')[0] : null),
+        servingPeriod: servingPeriod || 'All'
       },
       summary: {
         totalRecords: records.length,
@@ -114,6 +217,7 @@ const getOverview = async (req, res, next) => {
         finalizedRecordsCount,
         hasValidMenuPriceData
       },
+      previousPeriodComparison,
       dataQuality: {
         isActualWasteDataComplete,
         daysWithDiscardedLogged,
@@ -131,8 +235,9 @@ const getOverview = async (req, res, next) => {
 // @access  Private (Staff, Admin)
 const getItemWiseAnalytics = async (req, res, next) => {
   try {
-    const { startDate, endDate } = req.query;
-    const matchFilter = getDateFilter(startDate, endDate);
+    const { startDate, endDate, servingPeriod, threshold } = req.query;
+    const matchFilter = buildAnalyticsFilter({ startDate, endDate, servingPeriod });
+    const parsedThreshold = Math.max(1, Math.min(100, parseFloat(threshold) || 20));
 
     const records = await DailyRecord.find(matchFilter).populate('foodItem');
 
@@ -148,6 +253,7 @@ const getItemWiseAnalytics = async (req, res, next) => {
             id: r.foodItem._id,
             name: r.foodItem.name,
             category: r.foodItem.category,
+            servingPeriod: r.foodItem.servingPeriod,
             price: r.foodItem.price,
             portionUnit: r.foodItem.portionUnit
           },
@@ -158,15 +264,18 @@ const getItemWiseAnalytics = async (req, res, next) => {
           totalRetained: 0,
           totalUnresolved: 0,
           stockoutCount: 0,
-          daysRecorded: 0
+          daysRecorded: 0,
+          highWasteDaysCount: 0
         });
       }
 
       const agg = itemAggregates.get(itemId);
-      agg.totalPrepared += r.quantityPrepared || 0;
+      const prep = r.quantityPrepared || 0;
+      const disc = r.discardedQuantity || 0;
+      agg.totalPrepared += prep;
       agg.totalSold += r.quantitySold || 0;
-      agg.totalLeftovers += (r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, (r.quantityPrepared || 0) - (r.quantitySold || 0)));
-      agg.totalDiscarded += r.discardedQuantity || 0;
+      agg.totalLeftovers += (r.leftoverQuantity !== undefined ? r.leftoverQuantity : Math.max(0, prep - (r.quantitySold || 0)));
+      agg.totalDiscarded += disc;
       agg.totalRetained += r.retainedQuantity || 0;
       const unres = r.unresolvedQuantity !== undefined
         ? r.unresolvedQuantity
@@ -174,24 +283,62 @@ const getItemWiseAnalytics = async (req, res, next) => {
       agg.totalUnresolved += unres;
       if (r.isStockout) agg.stockoutCount++;
       agg.daysRecorded++;
+      const sessionWastePct = prep > 0 ? (disc / prep) * 100 : 0;
+      if (prep > 0 && sessionWastePct >= parsedThreshold) {
+        agg.highWasteDaysCount++;
+      }
     });
 
     const results = Array.from(itemAggregates.values()).map((item) => {
       const leftoverPct = item.totalPrepared > 0 ? ((item.totalLeftovers / item.totalPrepared) * 100).toFixed(2) : '0.00';
       const wastePct = item.totalPrepared > 0 ? ((item.totalDiscarded / item.totalPrepared) * 100).toFixed(2) : '0.00';
-      const wasteCost = item.totalDiscarded * (item.foodItem.price || 0);
-      const leftoverCost = item.totalLeftovers * (item.foodItem.price || 0);
+      const numericWastePct = parseFloat(wastePct);
+      const price = typeof item.foodItem.price === 'number' ? item.foodItem.price : 0;
+      const wasteCost = item.totalDiscarded * price;
+      const leftoverCost = item.totalLeftovers * price;
+
+      const avgPrepared = item.daysRecorded > 0 ? Math.round((item.totalPrepared / item.daysRecorded) * 10) / 10 : 0;
+      const avgSold = item.daysRecorded > 0 ? Math.round((item.totalSold / item.daysRecorded) * 10) / 10 : 0;
+      const avgDiscarded = item.daysRecorded > 0 ? Math.round((item.totalDiscarded / item.daysRecorded) * 10) / 10 : 0;
+
+      // Simple transparent rule-based preparation suggestion using historical averages (+5% buffer over avg sold)
+      let suggestedPrepQuantity = null;
+      let suggestionReason = 'Insufficient preparation records for a suggestion.';
+      if (item.daysRecorded > 0 && item.totalPrepared > 0) {
+        const bufferTarget = Math.max(1, Math.round(avgSold * 1.05));
+        suggestedPrepQuantity = bufferTarget;
+        if (numericWastePct >= parsedThreshold && avgPrepared > bufferTarget) {
+          suggestionReason = `Avg sold ${avgSold} vs avg prepared ${avgPrepared}. Reduce next batch toward ${bufferTarget} portions (+5% demand buffer).`;
+        } else if (numericWastePct < 5 && avgSold >= avgPrepared) {
+          const peakTarget = Math.max(bufferTarget, Math.ceil(avgPrepared * 1.05));
+          suggestedPrepQuantity = peakTarget;
+          suggestionReason = `High sell-through (avg sold ${avgSold}/${avgPrepared}). Consider preparing ~${peakTarget} portions (+5% buffer).`;
+        } else {
+          suggestionReason = `Based on avg sold (${avgSold} portions/session + 5% buffer), target ~${bufferTarget} portions.`;
+        }
+      }
+
+      const isHighWaste = item.totalPrepared > 0 && numericWastePct >= parsedThreshold;
+      const isRepeatedHighWaste = item.daysRecorded >= 2 && item.highWasteDaysCount >= 2;
 
       return {
         ...item,
         leftoverPercentage: parseFloat(leftoverPct),
         leftoverRate: parseFloat(leftoverPct),
-        wastePercentage: parseFloat(wastePct),
-        discardedWastePercentage: parseFloat(wastePct),
-        actualDiscardedWasteRate: parseFloat(wastePct),
+        wastePercentage: numericWastePct,
+        discardedWastePercentage: numericWastePct,
+        actualDiscardedWasteRate: numericWastePct,
         estimatedWasteCost: Math.round(wasteCost * 100) / 100,
         estimatedDiscardedWasteCost: Math.round(wasteCost * 100) / 100,
-        estimatedLeftoverCost: Math.round(leftoverCost * 100) / 100
+        estimatedLeftoverCost: Math.round(leftoverCost * 100) / 100,
+        hasValidPrice: price > 0,
+        avgPrepared,
+        avgSold,
+        avgDiscarded,
+        suggestedPrepQuantity,
+        suggestionReason,
+        isHighWaste,
+        isRepeatedHighWaste
       };
     });
 
@@ -213,12 +360,8 @@ const getItemWiseAnalytics = async (req, res, next) => {
 // @access  Private (Staff, Admin)
 const getTrends = async (req, res, next) => {
   try {
-    const { interval = 'daily', startDate, endDate, foodItem } = req.query;
-    const matchFilter = getDateFilter(startDate, endDate);
-
-    if (foodItem && mongoose.Types.ObjectId.isValid(foodItem)) {
-      matchFilter.foodItem = new mongoose.Types.ObjectId(foodItem);
-    }
+    const { interval = 'daily', startDate, endDate, foodItem, servingPeriod } = req.query;
+    const matchFilter = buildAnalyticsFilter({ startDate, endDate, foodItem, servingPeriod });
 
     const records = await DailyRecord.find(matchFilter).sort({ date: 1 });
 

@@ -69,7 +69,18 @@ const dailyRecordSchema = new mongoose.Schema(
       type: String,
       trim: true,
       enum: {
-        values: ['', 'Over-prepared Batch', 'End of Day Spoilage', 'Cooking / Temperature Issue', 'Customer Plate Return', 'Other'],
+        values: [
+          '',
+          'Overcooked',
+          'Spoiled',
+          'Expired',
+          'Unsold',
+          'Over-prepared Batch',
+          'End of Day Spoilage',
+          'Cooking / Temperature Issue',
+          'Customer Plate Return',
+          'Other'
+        ],
         message: '{VALUE} is not a valid disposal reason'
       },
       default: ''
@@ -223,6 +234,10 @@ dailyRecordSchema.pre('validate', function (next) {
 const DailyRecord = mongoose.model('DailyRecord', dailyRecordSchema);
 DailyRecord.getWasteSuggestion = getWasteSuggestion;
 DailyRecord.ALLOWED_DISPOSAL_REASONS = [
+  'Overcooked',
+  'Spoiled',
+  'Expired',
+  'Unsold',
   'Over-prepared Batch',
   'End of Day Spoilage',
   'Cooking / Temperature Issue',

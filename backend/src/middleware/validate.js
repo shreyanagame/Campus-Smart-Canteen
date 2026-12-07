@@ -1,6 +1,10 @@
 const { body, param, query, validationResult } = require('express-validator');
 
 const ALLOWED_DISPOSAL_REASONS = [
+  'Overcooked',
+  'Spoiled',
+  'Expired',
+  'Unsold',
   'Over-prepared Batch',
   'End of Day Spoilage',
   'Cooking / Temperature Issue',

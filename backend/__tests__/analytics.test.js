@@ -350,5 +350,129 @@ describe('Food Waste Analytics Module', () => {
       expect(sc.message).toMatch(/(reduction|increase|unchanged)/i);
     });
   });
+
+  describe('5. Date/Meal-Period Filters, Previous Period Comparison, Alerts & Suggestions', () => {
+    let snacksItemId;
+
+    beforeAll(async () => {
+      const sRes = await request(app)
+        .post('/api/food-items')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          name: 'Filter Snacks Samosa',
+          category: 'Snacks',
+          servingPeriod: 'Snacks',
+          price: 20
+        });
+      snacksItemId = sRes.body.data._id;
+
+      // Previous period: 2026-11-01 & 2026-11-02 -> Prepared 100 each (200 total), Sold 70 each (140), Discarded 20 each (40 => 20.0%)
+      await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-01',
+          foodItem: snacksItemId,
+          servingPeriod: 'Snacks',
+          quantityPrepared: 100,
+          quantitySold: 70,
+          discardedQuantity: 20
+        });
+      await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-02',
+          foodItem: snacksItemId,
+          servingPeriod: 'Snacks',
+          quantityPrepared: 100,
+          quantitySold: 70,
+          discardedQuantity: 20
+        });
+
+      // Current equivalent 2-day period: 2026-11-03 & 2026-11-04 -> Prepared 100 each (200 total), Sold 80 each (160), Discarded 10 each (20 => 10.0%)
+      await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-03',
+          foodItem: snacksItemId,
+          servingPeriod: 'Snacks',
+          quantityPrepared: 100,
+          quantitySold: 80,
+          discardedQuantity: 10
+        });
+      await request(app)
+        .post('/api/daily-records')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          date: '2026-11-04',
+          foodItem: snacksItemId,
+          servingPeriod: 'Snacks',
+          quantityPrepared: 100,
+          quantitySold: 80,
+          discardedQuantity: 10
+        });
+    });
+
+    test('TC-ANL-11: Overview filters by date range & servingPeriod and compares against previous equivalent period', async () => {
+      const res = await request(app)
+        .get('/api/analytics/overview?startDate=2026-11-03&endDate=2026-11-04&servingPeriod=Snacks')
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.summary.totalPrepared).toBe(200);
+      expect(res.body.summary.totalSold).toBe(160);
+      // Actual discarded is 20 (NOT unsold 40!)
+      expect(res.body.summary.totalDiscarded).toBe(20);
+      expect(res.body.summary.actualDiscardedWasteRate).toBe(10);
+      // Financial estimate uses actual discarded (20 * ₹20 = ₹400, NOT unsold 40 * ₹20)
+      expect(res.body.summary.estimatedDiscardedWasteCost).toBe(400);
+
+      const cmp = res.body.previousPeriodComparison;
+      expect(cmp.hasPreviousData).toBe(true);
+      expect(cmp.previousPeriod.wastePercentage).toBe(20);
+      expect(cmp.currentPeriod.wastePercentage).toBe(10);
+      expect(cmp.rateDelta).toBe(-10);
+      expect(cmp.direction).toBe('decreased');
+    });
+
+    test('TC-ANL-12: Item-wise analytics respects servingPeriod, flags repeated high waste, and provides rule-based prep suggestion', async () => {
+      const res = await request(app)
+        .get('/api/analytics/item-wise?startDate=2026-11-01&endDate=2026-11-04&servingPeriod=Snacks&threshold=15')
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.count).toBe(1);
+
+      const item = res.body.data[0];
+      expect(item.foodItem.name).toBe('Filter Snacks Samosa');
+      expect(item.totalPrepared).toBe(400);
+      expect(item.totalSold).toBe(300);
+      // Actual discarded = 20 + 20 + 10 + 10 = 60 (unsold = 100)
+      expect(item.totalDiscarded).toBe(60);
+      expect(item.wastePercentage).toBe(15);
+      expect(item.estimatedDiscardedWasteCost).toBe(1200); // 60 * 20
+      expect(item.isHighWaste).toBe(true);
+      // 2 sessions (Nov 1 & Nov 2) met/exceeded 15% threshold
+      expect(item.highWasteDaysCount).toBe(2);
+      expect(item.isRepeatedHighWaste).toBe(true);
+      // Avg sold = 75 -> +5% buffer = 79 portions
+      expect(item.avgPrepared).toBe(100);
+      expect(item.avgSold).toBe(75);
+      expect(item.suggestedPrepQuantity).toBe(79);
+    });
+
+    test('TC-ANL-13: Trends endpoint filters accurately by servingPeriod and date range', async () => {
+      const res = await request(app)
+        .get('/api/analytics/trends?interval=daily&startDate=2026-11-01&endDate=2026-11-04&servingPeriod=Snacks')
+        .set('Authorization', `Bearer ${adminToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.length).toBe(4);
+      expect(res.body.data[0].totalDiscarded).toBe(20);
+      expect(res.body.data[3].totalDiscarded).toBe(10);
+    });
+  });
 });
 
