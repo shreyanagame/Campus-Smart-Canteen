@@ -27,6 +27,23 @@ describe('Automated In-App Notification System Module', () => {
   const todayStr = new Date().toISOString().split('T')[0];
 
   beforeAll(async () => {
+    jest.useFakeTimers({
+      doNotFake: [
+        'hrtime',
+        'nextTick',
+        'performance',
+        'queueMicrotask',
+        'requestAnimationFrame',
+        'cancelAnimationFrame',
+        'setImmediate',
+        'clearImmediate',
+        'setInterval',
+        'clearInterval',
+        'setTimeout',
+        'clearTimeout'
+      ]
+    });
+    jest.setSystemTime(new Date(`${todayStr}T01:00:00.000Z`)); // 06:30:00 AM IST
     await connectDB();
     await User.deleteMany({});
     await FoodItem.deleteMany({});
@@ -131,6 +148,7 @@ describe('Automated In-App Notification System Module', () => {
   });
 
   afterAll(async () => {
+    jest.useRealTimers();
     await User.deleteMany({});
     await FoodItem.deleteMany({});
     await Order.deleteMany({});

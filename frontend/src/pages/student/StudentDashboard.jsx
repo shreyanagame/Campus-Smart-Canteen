@@ -2,15 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { foodItemService, orderService } from '../../api/client';
 import { useAuth } from '../../context/AuthContext';
-import breakfastImg from '../../assets/food/breakfast.jpg';
-import lunchImg from '../../assets/food/lunch.jpg';
-import snacksImg from '../../assets/food/snacks.jpg';
-import beveragesImg from '../../assets/food/beverages.jpg';
-import dessertImg from '../../assets/food/dessert.jpg';
-import idliSambarImg from '../../assets/food/idli-sambar.jpg';
-import misalPavImg from '../../assets/food/misal-pav.jpg';
-import pohaImg from '../../assets/food/poha.jpg';
-import chineseBhelImg from '../../assets/food/chinese-bhel.jpg';
+import {
+  resolveFoodImage,
+  getFoodAvailabilityMeta,
+  ORDER_MEAL_SCHEDULE,
+  ORDERABLE_MEAL_PERIODS,
+  getISTTimeParts,
+  resolveOrderMealPeriod,
+  getMealOrderingStatus,
+  getOrderPickupWindow
+} from '../../utils/foodUtils';
 import {
   Utensils,
   Search,
@@ -28,58 +29,6 @@ import {
   XCircle,
   RefreshCw
 } from 'lucide-react';
-
-const CATEGORY_IMAGE_MAP = {
-  Breakfast: breakfastImg,
-  Lunch: lunchImg,
-  Dinner: lunchImg,
-  Snacks: snacksImg,
-  Beverages: beveragesImg,
-  Dessert: dessertImg
-};
-
-const resolveFoodImage = (item) => {
-  if (item?.imageUrl) return item.imageUrl;
-  if (item?.image) return item.image;
-
-  const lowerName = (item?.name || '').toLowerCase();
-
-  // Dish-specific exact matches so distinct items never reuse the same image
-  if (/\bidli\b/.test(lowerName)) {
-    return idliSambarImg;
-  }
-  if (/\bmisal\b/.test(lowerName)) {
-    return misalPavImg;
-  }
-  if (/\bpoha\b/.test(lowerName)) {
-    return pohaImg;
-  }
-  if (/\bchinese\s*bhel\b/.test(lowerName)) {
-    return chineseBhelImg;
-  }
-  if (/\bthali\b/.test(lowerName)) {
-    return lunchImg;
-  }
-
-  // General dish & category matches for any additional menu items
-  if (/\b(chai|tea|coffee|espresso|latte|cappuccino|juice|shake|milkshake|smoothie|lassi|buttermilk|chaas|drink|soda|cola|lemonade|nimbu|mojito|milk)\b/.test(lowerName)) {
-    return beveragesImg;
-  }
-  if (/\b(gulab|jamun|halwa|kheer|cake|pastry|ice\s*cream|brownie|sweet|rasgulla|rasmalai|jalebi|ladoo|barfi|payasam|pudding|dessert|custard)\b/.test(lowerName)) {
-    return dessertImg;
-  }
-  if (/\b(vada\s*pav|pav\s*bhaji|samosa|sandwich|pakora|kachori|burger|pizza|fries|french\s*fries|roll|kathi|puff|patty|cutlet|bhel|chaat|panipuri|momos|nuggets|dhokla|maggi|noodles|pasta)\b/.test(lowerName)) {
-    return snacksImg;
-  }
-  if (/\b(dosa|upma|vada|medu|paratha|uttapam|omelette|pancake|oats|oatmeal|cornflakes|puri|toast|breakfast)\b/.test(lowerName)) {
-    return breakfastImg;
-  }
-  if (/\b(biryani|pulao|paneer|dal|rice|curry|roti|chapati|naan|chole|rajma|khichdi|korma|masala|sabzi|palak|bhindi|kadai|manchurian|fried\s*rice|lunch|dinner|meal|combo)\b/.test(lowerName)) {
-    return lunchImg;
-  }
-
-  return CATEGORY_IMAGE_MAP[item?.category] || null;
-};
 
 const CATEGORY_DESCRIPTION_FALLBACKS = {
   Breakfast: 'Freshly prepared campus breakfast dish served hot and ready for morning service.',
@@ -179,6 +128,7 @@ const StaffFoodCardMedia = ({ item }) => {
 const StudentDashboard = () => {
   const { user } = useAuth();
   const [foodItems, setFoodItems] = useState([]);
+  const [lowStockThreshold, setLowStockThreshold] = useState(5);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -189,28 +139,32 @@ const StudentDashboard = () => {
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [activeBookingModal, setActiveBookingModal] = useState(null);
   const [bookingQty, setBookingQty] = useState(1);
-  const [bookingPickupDate, setBookingPickupDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [bookingNotes, setBookingNotes] = useState('');
   const [bookingSuccessMsg, setBookingSuccessMsg] = useState('');
+  const [bookingModalError, setBookingModalError] = useState('');
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
+  const [currentTime, setCurrentTime] = useState(() => new Date());
 
   const isStaffView = user?.role === 'staff';
   const showPreOrdersSection = !isStaffView;
 
   const categories = isStaffView
-    ? ['All', 'Breakfast', 'Lunch', 'Snacks', 'Dinner', 'Beverages', 'Dessert']
-    : ['All', 'Breakfast', 'Lunch', 'Snacks', 'Beverages', 'Dessert'];
+    ? ['All', 'Breakfast', 'Lunch', 'Snacks', 'Dinner']
+    : ['All', 'Breakfast', 'Lunch', 'Snacks'];
 
-  // Fetch canteen menu items (Staff views all items with availability status; Student/Faculty see available items)
+  // Fetch canteen menu items (Staff views all items; Student/Faculty see available + quantity-depleted Sold Out items)
   const fetchMenu = async () => {
     try {
       setLoading(true);
       setError('');
-      const params = isStaffView ? {} : { isAvailable: 'true' };
+      const params = isStaffView ? {} : { includeSoldOut: 'true' };
       const res = await foodItemService.getAll(params);
       if (res.success && Array.isArray(res.data)) {
         setFoodItems(res.data);
+        if (typeof res.lowStockThreshold === 'number') {
+          setLowStockThreshold(res.lowStockThreshold);
+        }
       }
     } catch (err) {
       setError(err.message || 'Failed to fetch canteen menu');
@@ -241,51 +195,86 @@ const StudentDashboard = () => {
     }
   }, [isStaffView, showPreOrdersSection]);
 
-  const availableItemsCount = foodItems.filter((item) => item.isAvailable !== false).length;
+  useEffect(() => {
+    if (isStaffView) return undefined;
+    const timer = setInterval(() => {
+      setCurrentTime(new Date());
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [isStaffView]);
+
+  const availableItemsCount = foodItems.filter((item) => getFoodAvailabilityMeta(item, lowStockThreshold).isOrderable).length;
+  const istClock = getISTTimeParts(currentTime);
 
   const filteredItems = foodItems.filter((item) => {
-    const isAvailable = isStaffView ? true : item.isAvailable !== false;
-    const matchesCategory = selectedCategory === 'All' || item.category === selectedCategory;
+    const isVisible = isStaffView ? true : (item.isAvailable !== false || item.availablePortions === 0);
+    const mealPeriod = item.servingPeriod || item.category;
+    const isOrderScheduleExcluded = !isStaffView && resolveOrderMealPeriod(item) === 'Dinner';
+    const matchesCategory =
+      selectedCategory === 'All' || mealPeriod === selectedCategory || item.category === selectedCategory;
     const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase());
-    return isAvailable && matchesCategory && matchesSearch;
+    return isVisible && !isOrderScheduleExcluded && matchesCategory && matchesSearch;
   });
 
   const handleOpenBooking = (item) => {
     if (isStaffView) return;
+    const availMeta = getFoodAvailabilityMeta(item, lowStockThreshold);
+    if (!availMeta.isOrderable) return;
+    const scheduleStatus = getMealOrderingStatus(resolveOrderMealPeriod(item), new Date());
+    if (!scheduleStatus.allowed) {
+      setError(scheduleStatus.message);
+      return;
+    }
     setActiveBookingModal(item);
     setBookingQty(1);
-    setBookingPickupDate(new Date().toISOString().split('T')[0]);
     setBookingNotes('');
     setBookingSuccessMsg('');
+    setBookingModalError('');
   };
 
   // Submit Pre-Order to Backend API
   const handleConfirmBooking = async () => {
     if (!activeBookingModal) return;
 
+    const scheduleStatus = getMealOrderingStatus(resolveOrderMealPeriod(activeBookingModal), new Date());
+    if (!scheduleStatus.allowed) {
+      setBookingModalError(scheduleStatus.message);
+      setCurrentTime(new Date());
+      return;
+    }
+
+    const hasTrackedPortions = typeof activeBookingModal.availablePortions === 'number';
+    if (hasTrackedPortions && bookingQty > activeBookingModal.availablePortions) {
+      setBookingModalError(`Only ${activeBookingModal.availablePortions} portion(s) available for "${activeBookingModal.name}".`);
+      return;
+    }
+
     try {
       setSubmittingOrder(true);
       setError('');
+      setBookingModalError('');
 
       const res = await orderService.create({
         foodItemId: activeBookingModal._id,
         quantity: bookingQty,
-        pickupDate: bookingPickupDate,
         notes: bookingNotes
       });
 
       if (res.success && res.order) {
-        setBookingSuccessMsg(`Pre-order confirmed! Coupon Code: ${res.order.couponCode}`);
-        // Refresh persistent orders list from DB
+        const assignedWindow = res.order.pickupWindow || scheduleStatus.pickupWindow;
+        setBookingSuccessMsg(`Pre-order confirmed! Coupon Code: ${res.order.couponCode} • Pickup Window: ${assignedWindow}`);
+        // Refresh persistent orders list and remaining available portions from DB
         fetchOrders();
+        fetchMenu();
         setTimeout(() => {
           setActiveBookingModal(null);
           setBookingSuccessMsg('');
           setBookingNotes('');
-        }, 2200);
+        }, 2800);
       }
     } catch (err) {
-      setError(err.message || 'Failed to submit meal pre-order. Please try again.');
+      setBookingModalError(err.message || 'Failed to submit meal pre-order. Please try again.');
+      setCurrentTime(new Date());
     } finally {
       setSubmittingOrder(false);
     }
@@ -301,8 +290,9 @@ const StudentDashboard = () => {
       setCancellingOrderId(orderId);
       const res = await orderService.cancel(orderId);
       if (res.success) {
-        // Refresh orders list from backend
+        // Refresh orders list and restored portion stock from backend
         fetchOrders();
+        fetchMenu();
       }
     } catch (err) {
       alert(err.message || 'Failed to cancel pre-order.');
@@ -396,7 +386,7 @@ const StudentDashboard = () => {
           )}
 
           {/* Header Banner */}
-          <div style={{ marginBottom: '2rem' }}>
+          <div style={{ marginBottom: '1.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem', flexWrap: 'wrap' }}>
               {getRoleBadge()}
               <span className="badge badge-student">[ACTIVE MEAL PRE-ORDERING SYSTEM]</span>
@@ -405,6 +395,53 @@ const StudentDashboard = () => {
             <p style={{ color: 'var(--text-muted)' }}>
               Explore freshly prepared canteen meals, prices, and reserve orders in advance to help kitchen staff avoid food wastage.
             </p>
+          </div>
+
+          {/* Meal Ordering Schedule & Pickup Windows (Asia/Kolkata) */}
+          <div className="card" style={{ padding: '1rem 1.25rem', marginBottom: '1.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.75rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '0.95rem' }}>
+                <Clock size={16} color="var(--color-primary)" />
+                <span>Meal Ordering Schedule &amp; Pickup Windows</span>
+              </div>
+              <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
+                Current IST Time: <strong style={{ color: 'var(--text-main)' }}>{istClock.timeLabel}</strong>
+              </span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '0.75rem' }}>
+              {ORDERABLE_MEAL_PERIODS.map((period) => {
+                const status = getMealOrderingStatus(period, currentTime);
+                const info = ORDER_MEAL_SCHEDULE[period];
+                return (
+                  <div
+                    key={period}
+                    style={{
+                      background: 'var(--bg-elevated)',
+                      border: `1px solid ${status.allowed ? 'rgba(16, 185, 129, 0.25)' : 'rgba(244, 63, 94, 0.28)'}`,
+                      borderRadius: 'var(--radius-md)',
+                      padding: '0.75rem 0.9rem'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem', gap: '0.5rem' }}>
+                      <span style={{ fontWeight: 700, fontSize: '0.92rem' }}>{period}</span>
+                      <span
+                        className="badge"
+                        style={{
+                          fontSize: '0.7rem',
+                          background: status.allowed ? 'rgba(16, 185, 129, 0.16)' : 'rgba(244, 63, 94, 0.18)',
+                          color: status.allowed ? '#34d399' : '#fda4af'
+                        }}
+                      >
+                        {status.allowed ? `Open until ${info.deadlineLabel}` : `Closed at ${info.deadlineLabel}`}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                      <strong>Pickup Window:</strong> {info.pickupWindow}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </>
       )}
@@ -478,8 +515,12 @@ const StudentDashboard = () => {
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: '1.5rem', marginBottom: isStaffView ? '2rem' : '3rem', alignItems: 'stretch' }}>
-          {filteredItems.map((item) => (
-            isStaffView ? (
+          {filteredItems.map((item) => {
+            const availMeta = getFoodAvailabilityMeta(item, lowStockThreshold);
+            const mealPeriod = item.servingPeriod || item.category || 'Lunch';
+            const hasTrackedPortions = typeof item.availablePortions === 'number';
+
+            return isStaffView ? (
               <div
                 key={item._id}
                 className="card"
@@ -505,9 +546,9 @@ const StudentDashboard = () => {
                 >
                   <div style={{ flex: 1 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
-                      <span className="badge badge-faculty">{item.category}</span>
-                      <span className={`badge ${item.isAvailable ? 'badge-student' : 'badge-staff'}`}>
-                        {item.isAvailable ? 'Available' : 'Out of Stock'}
+                      <span className="badge badge-faculty">{mealPeriod}</span>
+                      <span className={`badge ${availMeta.badgeClass}`} style={availMeta.badgeStyle}>
+                        {availMeta.status}
                       </span>
                     </div>
 
@@ -536,9 +577,14 @@ const StudentDashboard = () => {
                       marginTop: 'auto'
                     }}
                   >
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', textTransform: 'capitalize' }}>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', textTransform: 'capitalize' }}>
                       Per {item.portionUnit || 'plate'}
-                    </span>
+                      {hasTrackedPortions && (
+                        <span style={{ display: 'block', fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.15rem' }}>
+                          {item.availablePortions} left
+                        </span>
+                      )}
+                    </div>
                     <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-primary)', textAlign: 'right' }}>
                       ₹{item.price}
                     </span>
@@ -546,43 +592,114 @@ const StudentDashboard = () => {
                 </div>
               </div>
             ) : (
-              <div key={item._id} className="card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '0.75rem' }}>
-                    <span className="badge badge-faculty">{item.category}</span>
-                    <span className={`badge ${item.isAvailable ? 'badge-student' : 'badge-staff'}`}>
-                      {item.isAvailable ? 'Available' : 'Out of Stock'}
-                    </span>
-                  </div>
+              <div
+                key={item._id}
+                className="card"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  height: '100%',
+                  padding: 0,
+                  overflow: 'hidden'
+                }}
+              >
+                <StaffFoodCardMedia item={item} />
 
-                  <h3 style={{ fontSize: '1.2rem', marginBottom: '0.4rem' }}>{item.name}</h3>
-                  <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1rem', minHeight: '40px' }}>
-                    {item.description || 'Freshly prepared at the campus kitchen.'}
-                  </p>
-                </div>
+                {(() => {
+                  const orderMealPeriod = resolveOrderMealPeriod(item);
+                  const scheduleStatus = getMealOrderingStatus(orderMealPeriod, currentTime);
+                  const canOrder = availMeta.isOrderable && scheduleStatus.allowed;
 
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem' }}>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', textTransform: 'capitalize' }}>
-                      Per {item.portionUnit || 'plate'}
-                    </span>
-                    <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-primary)' }}>
-                      ₹{item.price}
-                    </span>
-                  </div>
+                  return (
+                    <div
+                      style={{
+                        padding: '1.25rem',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        flex: 1,
+                        justifyContent: 'space-between'
+                      }}
+                    >
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.75rem', flexWrap: 'wrap' }}>
+                          <span className="badge badge-faculty">{mealPeriod}</span>
+                          <span className={`badge ${availMeta.badgeClass}`} style={availMeta.badgeStyle}>
+                            {availMeta.status}
+                          </span>
+                        </div>
 
-                  <button
-                    className="btn btn-primary btn-sm"
-                    style={{ width: '100%' }}
-                    disabled={!item.isAvailable}
-                    onClick={() => handleOpenBooking(item)}
-                  >
-                    {item.isAvailable ? 'Pre-Book Portion' : 'Currently Unavailable'}
-                  </button>
-                </div>
+                        <h3 style={{ fontSize: '1.2rem', marginBottom: '0.4rem' }}>{item.name}</h3>
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '0.85rem', minHeight: '40px' }}>
+                          {item.description || 'Freshly prepared at the campus kitchen.'}
+                        </p>
+                      </div>
+
+                      <div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.65rem', borderTop: '1px solid var(--border-subtle)', paddingTop: '0.75rem' }}>
+                          <div>
+                            <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', textTransform: 'capitalize', display: 'block' }}>
+                              Per {item.portionUnit || 'plate'}
+                            </span>
+                            {hasTrackedPortions && (
+                              <span
+                                style={{
+                                  fontSize: '0.76rem',
+                                  fontWeight: 600,
+                                  color: item.availablePortions === 0
+                                    ? '#fda4af'
+                                    : (item.availablePortions <= lowStockThreshold ? '#fbbf24' : 'var(--text-muted)')
+                                }}
+                              >
+                                {item.availablePortions === 0
+                                  ? '0 portions remaining'
+                                  : `${item.availablePortions} portion(s) left`}
+                              </span>
+                            )}
+                          </div>
+                          <span style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-primary)' }}>
+                            ₹{item.price}
+                          </span>
+                        </div>
+
+                        <div
+                          style={{
+                            fontSize: '0.78rem',
+                            marginBottom: '0.85rem',
+                            padding: '0.45rem 0.6rem',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--bg-elevated)',
+                            color: scheduleStatus.allowed ? 'var(--text-muted)' : '#fda4af'
+                          }}
+                        >
+                          <div>
+                            <strong>Pickup Window:</strong> {scheduleStatus.pickupWindow || '—'}
+                          </div>
+                          <div>
+                            {scheduleStatus.allowed
+                              ? `Order until ${scheduleStatus.deadlineLabel} IST`
+                              : `${scheduleStatus.mealPeriod} ordering closed at ${scheduleStatus.deadlineLabel} IST`}
+                          </div>
+                        </div>
+
+                        <button
+                          className="btn btn-primary btn-sm"
+                          style={{ width: '100%' }}
+                          disabled={!canOrder}
+                          onClick={() => handleOpenBooking(item)}
+                        >
+                          {!availMeta.isOrderable
+                            ? 'Sold Out'
+                            : scheduleStatus.allowed
+                            ? 'Pre-Book Portion'
+                            : 'Ordering Closed'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
-            )
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -626,7 +743,7 @@ const StudentDashboard = () => {
                   <th>Food Item</th>
                   <th>Quantity</th>
                   <th>Total Amount</th>
-                  <th>Pickup Date</th>
+                  <th>Pickup Window</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -642,7 +759,9 @@ const StudentDashboard = () => {
                     <td style={{ fontWeight: 600 }}>{o.foodItem?.name || 'Unknown Item'}</td>
                     <td>{o.quantity} {o.foodItem?.portionUnit || 'portion'}(s)</td>
                     <td style={{ fontWeight: 700 }}>₹{o.totalAmount}</td>
-                    <td>{new Date(o.pickupDate).toISOString().split('T')[0]}</td>
+                    <td style={{ whiteSpace: 'nowrap', color: 'var(--color-primary)', fontWeight: 600 }}>
+                      {getOrderPickupWindow(o)}
+                    </td>
                     <td>{getOrderStatusBadge(o.status)}</td>
                     <td>
                       {o.status === 'confirmed' ? (
@@ -668,7 +787,10 @@ const StudentDashboard = () => {
       )}
 
       {/* Pre-Booking Modal */}
-      {activeBookingModal && (
+      {activeBookingModal && (() => {
+        const modalSchedule = getMealOrderingStatus(resolveOrderMealPeriod(activeBookingModal), currentTime);
+
+        return (
         <div className="modal-backdrop">
           <div className="modal-content">
             <div className="modal-header">
@@ -689,15 +811,29 @@ const StudentDashboard = () => {
                 </div>
               ) : (
                 <>
-                  <div className="alert alert-info">
-                    <span>
-                      <strong>Pre-Order Confirmation:</strong> Your order is stored in the canteen database to reserve kitchen portions and reduce food waste.
-                    </span>
-                  </div>
+                  {bookingModalError && (
+                    <div className="alert alert-error" style={{ marginBottom: '1rem' }}>
+                      <AlertCircle size={18} />
+                      <span>{bookingModalError}</span>
+                    </div>
+                  )}
+
+                  {!modalSchedule.allowed ? (
+                    <div className="alert alert-error" style={{ marginBottom: '1rem' }}>
+                      <AlertCircle size={18} />
+                      <span>{modalSchedule.message}</span>
+                    </div>
+                  ) : (
+                    <div className="alert alert-info">
+                      <span>
+                        <strong>Pre-Order Confirmation:</strong> Your order is stored in the canteen database to reserve kitchen portions and reduce food waste.
+                      </span>
+                    </div>
+                  )}
 
                   <div className="form-group">
                     <label className="form-label">Portion Quantity</label>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', flexWrap: 'wrap' }}>
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
@@ -711,22 +847,49 @@ const StudentDashboard = () => {
                       <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => setBookingQty((q) => Math.min(10, q + 1))}
+                        disabled={
+                          typeof activeBookingModal.availablePortions === 'number'
+                            ? bookingQty >= activeBookingModal.availablePortions
+                            : bookingQty >= 10
+                        }
+                        onClick={() => {
+                          const maxAllowed =
+                            typeof activeBookingModal.availablePortions === 'number'
+                              ? activeBookingModal.availablePortions
+                              : 10;
+                          setBookingQty((q) => Math.min(maxAllowed, q + 1));
+                        }}
                       >
                         +
                       </button>
+                      {typeof activeBookingModal.availablePortions === 'number' && (
+                        <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                          ({activeBookingModal.availablePortions} available)
+                        </span>
+                      )}
                     </div>
                   </div>
 
                   <div className="form-group">
-                    <label className="form-label">Pickup Date</label>
-                    <input
-                      type="date"
+                    <label className="form-label">Pickup Window</label>
+                    <div
                       className="form-input"
-                      value={bookingPickupDate}
-                      onChange={(e) => setBookingPickupDate(e.target.value)}
-                      required
-                    />
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '0.5rem',
+                        background: 'var(--bg-elevated)',
+                        color: 'var(--color-primary)',
+                        fontWeight: 600
+                      }}
+                    >
+                      <span>{modalSchedule.pickupWindow || '—'}</span>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-muted)' }}>
+                        {modalSchedule.mealPeriod} • {modalSchedule.allowed ? `Order until ${modalSchedule.deadlineLabel} IST` : `Closed at ${modalSchedule.deadlineLabel} IST`}
+                      </span>
+                    </div>
                   </div>
 
                   <div className="form-group">
@@ -768,15 +931,20 @@ const StudentDashboard = () => {
                   type="button"
                   className="btn btn-primary"
                   onClick={handleConfirmBooking}
-                  disabled={submittingOrder}
+                  disabled={submittingOrder || !modalSchedule.allowed}
                 >
-                  {submittingOrder ? 'Submitting Order...' : 'Confirm Pre-Order'}
+                  {submittingOrder
+                    ? 'Submitting Order...'
+                    : modalSchedule.allowed
+                    ? 'Confirm Pre-Order'
+                    : 'Ordering Closed'}
                 </button>
               </div>
             )}
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

@@ -40,6 +40,16 @@ const foodItemSchema = new mongoose.Schema(
       type: Boolean,
       default: true
     },
+    availablePortions: {
+      type: Number,
+      min: [0, 'Available portions cannot be negative'],
+      default: null
+    },
+    image: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     portionUnit: {
       type: String,
       trim: true,

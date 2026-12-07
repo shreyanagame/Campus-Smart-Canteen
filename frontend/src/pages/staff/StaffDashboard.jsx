@@ -8,6 +8,14 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import NotificationBell from '../../components/NotificationBell';
 import {
+  resolveFoodImage,
+  getFoodAvailabilityMeta,
+  readAndCompressFoodImage,
+  MEAL_PERIOD_OPTIONS,
+  PORTION_UNIT_SUGGESTIONS,
+  getOrderPickupWindow
+} from '../../utils/foodUtils';
+import {
   ClipboardList,
   UploadCloud,
   TrendingUp,
@@ -32,12 +40,13 @@ import {
   Clock,
   Sparkles,
   Receipt,
-  RefreshCw
+  RefreshCw,
+  Image as ImageIcon
 } from 'lucide-react';
 
 const StaffDashboard = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('entry'); // 'entry' | 'summary' | 'recommendations' | 'import' | 'menu'
+  const [activeTab, setActiveTab] = useState('menu'); // 'menu' | 'orders' | 'entry' | 'summary' | 'recommendations' | 'import'
 
   // Food Items State
   const [foodItems, setFoodItems] = useState([]);
@@ -81,32 +90,34 @@ const StaffDashboard = () => {
 
   // New Food Item Form State
   const [newItemName, setNewItemName] = useState('');
-  const [newItemCategory, setNewItemCategory] = useState('Breakfast');
   const [newItemServingPeriod, setNewItemServingPeriod] = useState('Breakfast');
   const [newItemPrice, setNewItemPrice] = useState('');
-  const [newItemUnit, setNewItemUnit] = useState('plate');
+  const [newItemUnit, setNewItemUnit] = useState('Plate');
+  const [newItemPortions, setNewItemPortions] = useState('');
   const [newItemDescription, setNewItemDescription] = useState('');
-  const [newItemIsAvailable, setNewItemIsAvailable] = useState(true);
+  const [newItemImage, setNewItemImage] = useState('');
+  const [newItemImageUploading, setNewItemImageUploading] = useState(false);
+  const [lowStockThreshold, setLowStockThreshold] = useState(5);
   const [menuMsg, setMenuMsg] = useState('');
   const [menuError, setMenuError] = useState('');
   const [creatingItem, setCreatingItem] = useState(false);
   const [deletingItemId, setDeletingItemId] = useState(null);
-  const [togglingItemId, setTogglingItemId] = useState(null);
 
   // Menu Search & Filter
   const [menuSearch, setMenuSearch] = useState('');
-  const [menuFilterCat, setMenuFilterCat] = useState('All');
+  const [menuFilterPeriod, setMenuFilterPeriod] = useState('All');
   const [menuFilterAvailability, setMenuFilterAvailability] = useState('All');
 
   // Edit Food Item Modal State
   const [editFoodModalItem, setEditFoodModalItem] = useState(null);
   const [editItemName, setEditItemName] = useState('');
-  const [editItemCategory, setEditItemCategory] = useState('Breakfast');
   const [editItemServingPeriod, setEditItemServingPeriod] = useState('Breakfast');
   const [editItemPrice, setEditItemPrice] = useState('');
-  const [editItemUnit, setEditItemUnit] = useState('plate');
+  const [editItemUnit, setEditItemUnit] = useState('Plate');
+  const [editItemPortions, setEditItemPortions] = useState('');
   const [editItemDescription, setEditItemDescription] = useState('');
-  const [editItemIsAvailable, setEditItemIsAvailable] = useState(true);
+  const [editItemImage, setEditItemImage] = useState('');
+  const [editItemImageUploading, setEditItemImageUploading] = useState(false);
   const [editItemError, setEditItemError] = useState('');
   const [savingEditItem, setSavingEditItem] = useState(false);
 
@@ -127,12 +138,15 @@ const StaffDashboard = () => {
   const [loadingOrders, setLoadingOrders] = useState(false);
   const [ordersError, setOrdersError] = useState('');
   const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const [orderActionSuccess, setOrderActionSuccess] = useState('');
+  const [viewOrderModalItem, setViewOrderModalItem] = useState(null);
+  const [statusModalOrder, setStatusModalOrder] = useState(null);
+  const [selectedNextStatus, setSelectedNextStatus] = useState('');
 
-  // Categories and Serving Periods list
-  const categoryOptions = ['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'Beverages', 'Dessert', 'Other'];
-  const servingPeriodOptions = ['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'All-Day'];
+  // Meal Periods list
+  const servingPeriodOptions = MEAL_PERIOD_OPTIONS;
 
   // Available food items for ordering & daily logging
   const availableFoodItems = useMemo(() => {
@@ -161,6 +175,9 @@ const StaffDashboard = () => {
       const res = await foodItemService.getAll();
       if (res.success && res.data) {
         setFoodItems(res.data);
+        if (typeof res.lowStockThreshold === 'number') {
+          setLowStockThreshold(res.lowStockThreshold);
+        }
       }
     } catch (err) {
       console.error('Failed to load menu items:', err);
@@ -225,6 +242,8 @@ const StaffDashboard = () => {
   useEffect(() => {
     if (activeTab === 'orders') {
       loadStaffOrders();
+    } else if (activeTab === 'menu') {
+      loadFoodItems();
     }
   }, [activeTab]);
 
@@ -447,6 +466,41 @@ const StaffDashboard = () => {
     }
   };
 
+  // Handle Image Selection for Add / Edit Food Item
+  const handleImageFileSelect = async (e, isEdit = false) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      if (isEdit) {
+        setEditItemImageUploading(true);
+        setEditItemError('');
+      } else {
+        setNewItemImageUploading(true);
+        setMenuError('');
+      }
+      const dataUrl = await readAndCompressFoodImage(file);
+      if (isEdit) {
+        setEditItemImage(dataUrl);
+      } else {
+        setNewItemImage(dataUrl);
+      }
+    } catch (err) {
+      if (isEdit) {
+        setEditItemError(err.message || 'Invalid image selected.');
+      } else {
+        setMenuError(err.message || 'Invalid image selected.');
+      }
+    } finally {
+      if (isEdit) {
+        setEditItemImageUploading(false);
+      } else {
+        setNewItemImageUploading(false);
+      }
+      e.target.value = '';
+    }
+  };
+
   // Handle New Menu Item Creation (Manual Food Item Entry)
   const handleCreateMenuItem = async (e) => {
     e.preventDefault();
@@ -464,26 +518,39 @@ const StaffDashboard = () => {
       return;
     }
 
+    const trimmedUnit = newItemUnit.trim();
+    if (!trimmedUnit) {
+      setMenuError('Portion unit is required.');
+      return;
+    }
+
+    const portionsNum = Number(newItemPortions);
+    if (newItemPortions === '' || !Number.isInteger(portionsNum) || portionsNum < 0) {
+      setMenuError('Available portions must be a non-negative whole number.');
+      return;
+    }
+
     try {
       setCreatingItem(true);
       const res = await foodItemService.create({
         name: trimmedName,
-        category: newItemCategory,
         servingPeriod: newItemServingPeriod,
         price: parseFloat(newItemPrice),
-        portionUnit: newItemUnit.trim() || 'plate',
+        portionUnit: trimmedUnit,
+        availablePortions: portionsNum,
         description: newItemDescription.trim(),
-        isAvailable: newItemIsAvailable
+        image: newItemImage.trim()
       });
       if (res.success && res.data) {
-        setMenuMsg(`"${res.data.name}" added to canteen menu successfully (${res.data.isAvailable ? 'Available' : 'Unavailable'})!`);
+        const statusMeta = getFoodAvailabilityMeta(res.data, lowStockThreshold);
+        setMenuMsg(`"${res.data.name}" added to menu successfully (${statusMeta.status} — ${portionsNum} portions).`);
         setNewItemName('');
         setNewItemPrice('');
+        setNewItemPortions('');
         setNewItemDescription('');
-        setNewItemUnit('plate');
-        setNewItemCategory('Breakfast');
+        setNewItemUnit('Plate');
         setNewItemServingPeriod('Breakfast');
-        setNewItemIsAvailable(true);
+        setNewItemImage('');
 
         if (res.data.isAvailable) {
           setSelectedFoodItem(res.data._id);
@@ -501,12 +568,19 @@ const StaffDashboard = () => {
   const openEditItemModal = (item) => {
     setEditFoodModalItem(item);
     setEditItemName(item.name || '');
-    setEditItemCategory(item.category || 'Lunch');
-    setEditItemServingPeriod(item.servingPeriod || item.category || 'Lunch');
+    const resolvedPeriod = servingPeriodOptions.includes(item.servingPeriod)
+      ? item.servingPeriod
+      : (servingPeriodOptions.includes(item.category) ? item.category : 'Lunch');
+    setEditItemServingPeriod(resolvedPeriod);
     setEditItemPrice(item.price !== undefined ? item.price.toString() : '');
-    setEditItemUnit(item.portionUnit || 'plate');
+    setEditItemUnit(item.portionUnit || 'Plate');
+    setEditItemPortions(
+      typeof item.availablePortions === 'number'
+        ? item.availablePortions.toString()
+        : (item.isAvailable ? '20' : '0')
+    );
     setEditItemDescription(item.description || '');
-    setEditItemIsAvailable(item.isAvailable !== false);
+    setEditItemImage(item.image || '');
     setEditItemError('');
   };
 
@@ -526,20 +600,33 @@ const StaffDashboard = () => {
       return;
     }
 
+    const trimmedUnit = editItemUnit.trim();
+    if (!trimmedUnit) {
+      setEditItemError('Portion unit is required.');
+      return;
+    }
+
+    const portionsNum = Number(editItemPortions);
+    if (editItemPortions === '' || !Number.isInteger(portionsNum) || portionsNum < 0) {
+      setEditItemError('Available portions must be a non-negative whole number.');
+      return;
+    }
+
     try {
       setSavingEditItem(true);
       const res = await foodItemService.update(editFoodModalItem._id, {
         name: trimmedName,
-        category: editItemCategory,
         servingPeriod: editItemServingPeriod,
         price: parseFloat(editItemPrice),
-        portionUnit: editItemUnit.trim() || 'plate',
+        portionUnit: trimmedUnit,
+        availablePortions: portionsNum,
         description: editItemDescription.trim(),
-        isAvailable: editItemIsAvailable
+        image: editItemImage.trim()
       });
 
       if (res.success && res.data) {
-        setMenuMsg(`Food item "${res.data.name}" updated successfully!`);
+        const statusMeta = getFoodAvailabilityMeta(res.data, lowStockThreshold);
+        setMenuMsg(`Food item "${res.data.name}" updated (${statusMeta.status} — ${portionsNum} portions).`);
         setEditFoodModalItem(null);
         await loadFoodItems();
       }
@@ -547,27 +634,6 @@ const StaffDashboard = () => {
       setEditItemError(err.message || 'Failed to update food item.');
     } finally {
       setSavingEditItem(false);
-    }
-  };
-
-  // Toggle Food Item Availability
-  const handleToggleAvailability = async (item) => {
-    try {
-      setTogglingItemId(item._id);
-      setMenuMsg('');
-      setMenuError('');
-      const updatedStatus = !item.isAvailable;
-      const res = await foodItemService.update(item._id, {
-        isAvailable: updatedStatus
-      });
-      if (res.success && res.data) {
-        setMenuMsg(`"${item.name}" availability updated: ${updatedStatus ? 'Available' : 'Unavailable'}.`);
-        await loadFoodItems();
-      }
-    } catch (err) {
-      setMenuError(err.message || 'Failed to update availability.');
-    } finally {
-      setTogglingItemId(null);
     }
   };
 
@@ -743,13 +809,13 @@ const StaffDashboard = () => {
 
   // Filtered Menu Items
   const filteredFoodItems = foodItems.filter((item) => {
-    const matchesSearch = item.name.toLowerCase().includes(menuSearch.toLowerCase()) ||
-      (item.description && item.description.toLowerCase().includes(menuSearch.toLowerCase()));
-    const matchesCat = menuFilterCat === 'All' || item.category === menuFilterCat;
-    const matchesAvail = menuFilterAvailability === 'All' ||
-      (menuFilterAvailability === 'Available' && item.isAvailable) ||
-      (menuFilterAvailability === 'Unavailable' && !item.isAvailable);
-    return matchesSearch && matchesCat && matchesAvail;
+    const matchesSearch = item.name.toLowerCase().includes(menuSearch.toLowerCase());
+    const itemPeriod = item.servingPeriod || item.category || 'Lunch';
+    const matchesPeriod = menuFilterPeriod === 'All' || itemPeriod === menuFilterPeriod;
+    const availabilityStatus = getFoodAvailabilityMeta(item, lowStockThreshold).status;
+    const matchesAvail =
+      menuFilterAvailability === 'All' || availabilityStatus === menuFilterAvailability;
+    return matchesSearch && matchesPeriod && matchesAvail;
   });
 
   // Update Order Status (Pending -> Confirmed -> Completed)
@@ -763,20 +829,91 @@ const StaffDashboard = () => {
         setStaffOrders((prev) =>
           prev.map((o) => (o._id === orderId ? res.order : o))
         );
+        setViewOrderModalItem((prev) => (prev && prev._id === orderId ? res.order : prev));
         setOrderActionSuccess(`Order ${res.order.couponCode || orderId} status updated to ${newStatus}.`);
+        loadFoodItems();
+        return true;
       }
+      return false;
     } catch (err) {
       setOrdersError(err.message || 'Failed to update order status.');
+      return false;
     } finally {
       setUpdatingOrderId(null);
     }
   };
 
+  const getNextAllowedOrderStatus = (currentStatus) => {
+    if (currentStatus === 'pending') return 'confirmed';
+    if (currentStatus === 'confirmed') return 'completed';
+    return null;
+  };
+
+  const openUpdateStatusModal = (order) => {
+    const nextStatus = getNextAllowedOrderStatus(order?.status);
+    if (!nextStatus) return;
+    setOrdersError('');
+    setStatusModalOrder(order);
+    setSelectedNextStatus(nextStatus);
+  };
+
+  const handleConfirmStatusUpdate = async (e) => {
+    e.preventDefault();
+    if (!statusModalOrder || !selectedNextStatus) return;
+    const updated = await handleUpdateOrderStatus(statusModalOrder._id, selectedNextStatus);
+    if (updated) {
+      setStatusModalOrder(null);
+      setSelectedNextStatus('');
+    }
+  };
+
+  const formatOrderDateTime = (dateInput) => {
+    if (!dateInput) return '—';
+    const d = new Date(dateInput);
+    if (Number.isNaN(d.getTime())) return '—';
+
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h12'
+    }).formatToParts(d);
+
+    const map = {};
+    for (const part of parts) {
+      if (part.type !== 'literal') {
+        map[part.type] = part.value;
+      }
+    }
+
+    const dayPeriod = (map.dayPeriod || '').toUpperCase();
+    return `${map.day}/${map.month}/${map.year}, ${map.hour}:${map.minute} ${dayPeriod}`;
+  };
+
   // Filtered Orders for Staff Order Management & History
   const filteredStaffOrders = useMemo(() => {
-    if (orderStatusFilter === 'all') return staffOrders;
-    return staffOrders.filter((o) => o.status === orderStatusFilter);
-  }, [staffOrders, orderStatusFilter]);
+    const query = orderSearchQuery.trim().toLowerCase();
+    return staffOrders.filter((o) => {
+      const matchesStatus = orderStatusFilter === 'all' || o.status === orderStatusFilter;
+      if (!matchesStatus) return false;
+      if (!query) return true;
+
+      const orderIdStr = (o._id || '').toLowerCase();
+      const couponStr = (o.couponCode || '').toLowerCase();
+      const customerName = (o.user?.name || '').toLowerCase();
+      const foodName = (o.foodItem?.name || '').toLowerCase();
+
+      return (
+        orderIdStr.includes(query) ||
+        couponStr.includes(query) ||
+        customerName.includes(query) ||
+        foodName.includes(query)
+      );
+    });
+  }, [staffOrders, orderStatusFilter, orderSearchQuery]);
 
   const orderStatusCounts = useMemo(() => {
     const counts = { all: staffOrders.length, pending: 0, confirmed: 0, completed: 0, cancelled: 0 };
@@ -829,20 +966,6 @@ const StaffDashboard = () => {
       {/* Navigation Tabs */}
       <div className="tabs">
         <button
-          className={`tab-btn ${activeTab === 'entry' ? 'active' : ''}`}
-          onClick={() => setActiveTab('entry')}
-        >
-          <ClipboardList size={16} style={{ display: 'inline', marginRight: '6px' }} />
-          Food Waste Entry
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'summary' ? 'active' : ''}`}
-          onClick={() => setActiveTab('summary')}
-        >
-          <Calendar size={16} style={{ display: 'inline', marginRight: '6px' }} />
-          Waste Summary & History
-        </button>
-        <button
           className={`tab-btn ${activeTab === 'menu' ? 'active' : ''}`}
           onClick={() => setActiveTab('menu')}
         >
@@ -855,6 +978,20 @@ const StaffDashboard = () => {
         >
           <Receipt size={16} style={{ display: 'inline', marginRight: '6px' }} />
           Order Management & History ({staffOrders.length})
+        </button>
+        <button
+          className={`tab-btn ${activeTab === 'entry' ? 'active' : ''}`}
+          onClick={() => setActiveTab('entry')}
+        >
+          <ClipboardList size={16} style={{ display: 'inline', marginRight: '6px' }} />
+          Food Waste Entry
+        </button>
+        <button
+          className={`tab-btn ${activeTab === 'summary' ? 'active' : ''}`}
+          onClick={() => setActiveTab('summary')}
+        >
+          <Calendar size={16} style={{ display: 'inline', marginRight: '6px' }} />
+          Waste Summary & History
         </button>
         <button
           className={`tab-btn ${activeTab === 'recommendations' ? 'active' : ''}`}
@@ -1716,17 +1853,17 @@ const StaffDashboard = () => {
         </div>
       )}
 
-      {/* TAB 5: Food Item Management (Manual Food Item Entry, Edit, Delete, Availability Toggle) */}
+      {/* TAB 5: Food Item Management (Manual Food Item Entry, Edit, Delete, Smart Availability) */}
       {activeTab === 'menu' && (
         <div className="staff-menu-split">
           {/* Add New Food Item Form */}
-          <div className="card">
-            <h2 style={{ fontSize: '1.25rem', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <div className="card" style={{ padding: '1.5rem' }}>
+            <h2 style={{ fontSize: '1.25rem', marginBottom: '0.4rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <PlusCircle size={20} color="var(--color-primary)" />
               <span>Add Food Item</span>
             </h2>
-            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
-              Manually type any food item name to add it to the canteen menu. Staff are not restricted to predefined food items.
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem', lineHeight: 1.45, marginBottom: '1.25rem' }}>
+              Add a canteen dish with available portions. Availability updates automatically based on stock.
             </p>
 
             {menuMsg && (
@@ -1745,58 +1882,38 @@ const StaffDashboard = () => {
 
             <form onSubmit={handleCreateMenuItem}>
               <div className="form-group">
-                <label className="form-label">Food Item Name *</label>
+                <label className="form-label" htmlFor="new-food-name">Food Name *</label>
                 <input
+                  id="new-food-name"
                   type="text"
                   className="form-input"
-                  placeholder="e.g. Poha, Idli Sambar, Paneer Roll, Rajma Rice"
+                  placeholder="e.g. Poha, Idli Sambar, Misal Pav, Thali"
                   value={newItemName}
                   onChange={(e) => setNewItemName(e.target.value)}
                   required
                 />
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)' }}>
-                  Type any new food item name manually
-                </span>
               </div>
 
               <div className="staff-form-row-2">
                 <div className="form-group">
-                  <label className="form-label">Category *</label>
+                  <label className="form-label" htmlFor="new-food-period">Meal Period *</label>
                   <select
-                    className="form-select"
-                    value={newItemCategory}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setNewItemCategory(val);
-                      if (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(val)) {
-                        setNewItemServingPeriod(val);
-                      }
-                    }}
-                  >
-                    {categoryOptions.map((cat) => (
-                      <option key={cat} value={cat}>{cat}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="form-group">
-                  <label className="form-label">Serving Period *</label>
-                  <select
+                    id="new-food-period"
                     className="form-select"
                     value={newItemServingPeriod}
                     onChange={(e) => setNewItemServingPeriod(e.target.value)}
+                    required
                   >
                     {servingPeriodOptions.map((period) => (
                       <option key={period} value={period}>{period}</option>
                     ))}
                   </select>
                 </div>
-              </div>
 
-              <div className="staff-form-row-2">
                 <div className="form-group">
-                  <label className="form-label">Price (₹) *</label>
+                  <label className="form-label" htmlFor="new-food-price">Price (₹) *</label>
                   <input
+                    id="new-food-price"
                     type="number"
                     min="0"
                     step="0.5"
@@ -1807,22 +1924,76 @@ const StaffDashboard = () => {
                     required
                   />
                 </div>
+              </div>
 
+              <div className="staff-form-row-2">
                 <div className="form-group">
-                  <label className="form-label">Portion Unit</label>
+                  <label className="form-label" htmlFor="new-food-unit">Portion Unit *</label>
                   <input
+                    id="new-food-unit"
                     type="text"
+                    list="portion-unit-suggestions"
                     className="form-input"
-                    placeholder="plate / cup / bowl"
+                    placeholder="Plate, Bowl, Piece, Glass"
                     value={newItemUnit}
                     onChange={(e) => setNewItemUnit(e.target.value)}
+                    required
+                  />
+                  <datalist id="portion-unit-suggestions">
+                    {PORTION_UNIT_SUGGESTIONS.map((u) => (
+                      <option key={u} value={u} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" htmlFor="new-food-portions">Available Portions *</label>
+                  <input
+                    id="new-food-portions"
+                    type="number"
+                    min="0"
+                    step="1"
+                    className="form-input"
+                    placeholder="e.g. 30"
+                    value={newItemPortions}
+                    onChange={(e) => setNewItemPortions(e.target.value)}
+                    required
                   />
                 </div>
               </div>
 
+              {/* Live Smart Availability Status Preview */}
+              {newItemPortions !== '' && !Number.isNaN(Number(newItemPortions)) && Number(newItemPortions) >= 0 && (() => {
+                const previewMeta = getFoodAvailabilityMeta(
+                  { availablePortions: parseInt(newItemPortions, 10), isAvailable: parseInt(newItemPortions, 10) > 0 },
+                  lowStockThreshold
+                );
+                return (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '0.6rem 0.85rem',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      marginBottom: '1rem',
+                      fontSize: '0.82rem'
+                    }}
+                  >
+                    <span style={{ color: 'var(--text-muted)' }}>Auto Availability Status:</span>
+                    <span className={`badge ${previewMeta.badgeClass}`} style={previewMeta.badgeStyle}>
+                      {previewMeta.status}
+                    </span>
+                  </div>
+                );
+              })()}
+
               <div className="form-group">
-                <label className="form-label">Description / Ingredients (Optional)</label>
+                <label className="form-label" htmlFor="new-food-desc">Description (Optional)</label>
                 <input
+                  id="new-food-desc"
                   type="text"
                   className="form-input"
                   placeholder="e.g. Steamed flattened rice with onions, spices & peanuts"
@@ -1831,212 +2002,240 @@ const StaffDashboard = () => {
                 />
               </div>
 
-              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
-                <label className="form-label">Availability Status *</label>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginTop: '0.35rem' }}>
-                  <button
-                    type="button"
-                    onClick={() => setNewItemIsAvailable(true)}
-                    className={`btn btn-sm ${newItemIsAvailable ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.4rem',
-                      borderColor: newItemIsAvailable ? 'var(--color-primary)' : 'var(--border-subtle)'
-                    }}
+              <div className="form-group" style={{ marginBottom: '1.35rem' }}>
+                <label className="form-label" htmlFor="new-food-image-url">Food Image (Optional)</label>
+                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
+                  <input
+                    id="new-food-image-file"
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => handleImageFileSelect(e, false)}
+                  />
+                  <label
+                    htmlFor="new-food-image-file"
+                    className="btn btn-secondary btn-sm"
+                    style={{ cursor: 'pointer', flexShrink: 0 }}
                   >
-                    <CheckCircle2 size={15} />
-                    <span>Available</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setNewItemIsAvailable(false)}
-                    className={`btn btn-sm ${!newItemIsAvailable ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '0.4rem',
-                      borderColor: !newItemIsAvailable ? 'var(--color-accent-rose)' : 'var(--border-subtle)',
-                      color: !newItemIsAvailable ? '#fca5a5' : 'inherit'
-                    }}
-                  >
-                    <X size={15} />
-                    <span>Unavailable</span>
-                  </button>
+                    <ImageIcon size={14} />
+                    <span>{newItemImageUploading ? 'Processing...' : 'Upload Image'}</span>
+                  </label>
+                  {newItemImage && (
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      onClick={() => setNewItemImage('')}
+                    >
+                      <X size={14} />
+                      <span>Remove</span>
+                    </button>
+                  )}
                 </div>
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.35rem', display: 'block' }}>
-                  {newItemIsAvailable
-                    ? '✓ Available: visible in Student/Faculty ordering menus and Daily Food Entry.'
-                    : '✕ Unavailable: hidden from ordering menus and Daily Food Entry.'}
-                </span>
+                <input
+                  id="new-food-image-url"
+                  type="text"
+                  className="form-input"
+                  placeholder="Or paste image URL (https://...)"
+                  value={newItemImage.startsWith('data:') ? '' : newItemImage}
+                  onChange={(e) => setNewItemImage(e.target.value)}
+                />
+                {newItemImage && (
+                  <div
+                    style={{
+                      marginTop: '0.65rem',
+                      borderRadius: 'var(--radius-md)',
+                      overflow: 'hidden',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-elevated)',
+                      height: '130px',
+                      width: '100%'
+                    }}
+                  >
+                    <img
+                      src={newItemImage}
+                      alt="Food preview"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  </div>
+                )}
               </div>
 
               <button
                 type="submit"
                 className="btn btn-primary"
-                style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
-                disabled={creatingItem}
+                style={{ width: '100%', padding: '0.75rem 1rem' }}
+                disabled={creatingItem || newItemImageUploading}
               >
                 {creatingItem ? (
                   <span>Saving Food Item...</span>
                 ) : (
                   <>
                     <Save size={16} />
-                    <span>Save Food Item to Menu</span>
+                    <span>Save Food Item</span>
                   </>
                 )}
               </button>
             </form>
           </div>
 
-          {/* Current Food Items Table */}
-          <div className="card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '1rem' }}>
+          {/* Current Food Items Catalog Table */}
+          <div className="card" style={{ padding: '1.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '1rem' }}>
               <div>
-                <h2 style={{ fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <h2 style={{ fontSize: '1.25rem', display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
                   <Utensils size={18} color="var(--color-primary)" />
                   <span>Food Item Catalog ({foodItems.length})</span>
                 </h2>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  Manage item pricing, serving period, details, and real-time availability.
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.86rem' }}>
+                  Smart availability: 0 = Sold Out, 1–{lowStockThreshold} = Low Stock, &gt;{lowStockThreshold} = Available.
                 </p>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
                 <input
                   type="text"
                   className="form-input"
-                  style={{ width: '160px', padding: '0.4rem 0.75rem', fontSize: '0.85rem' }}
-                  placeholder="Filter items..."
+                  style={{ width: '180px', padding: '0.45rem 0.75rem', fontSize: '0.85rem' }}
+                  placeholder="Search food name..."
                   value={menuSearch}
                   onChange={(e) => setMenuSearch(e.target.value)}
                 />
 
                 <select
                   className="form-select"
-                  style={{ width: 'auto', padding: '0.4rem 0.75rem', fontSize: '0.85rem' }}
-                  value={menuFilterCat}
-                  onChange={(e) => setMenuFilterCat(e.target.value)}
+                  style={{ width: 'auto', padding: '0.45rem 0.75rem', fontSize: '0.85rem' }}
+                  value={menuFilterPeriod}
+                  onChange={(e) => setMenuFilterPeriod(e.target.value)}
                 >
-                  <option value="All">All Categories</option>
-                  {categoryOptions.map((c) => (
-                    <option key={c} value={c}>{c}</option>
+                  <option value="All">All Meal Periods</option>
+                  {servingPeriodOptions.map((p) => (
+                    <option key={p} value={p}>{p}</option>
                   ))}
                 </select>
 
                 <select
                   className="form-select"
-                  style={{ width: 'auto', padding: '0.4rem 0.75rem', fontSize: '0.85rem' }}
+                  style={{ width: 'auto', padding: '0.45rem 0.75rem', fontSize: '0.85rem' }}
                   value={menuFilterAvailability}
                   onChange={(e) => setMenuFilterAvailability(e.target.value)}
                 >
                   <option value="All">All Statuses</option>
                   <option value="Available">Available</option>
-                  <option value="Unavailable">Unavailable</option>
+                  <option value="Low Stock">Low Stock</option>
+                  <option value="Sold Out">Sold Out</option>
                 </select>
               </div>
             </div>
 
             <div className="table-responsive">
-              <table className="data-table">
+              <table className="data-table" style={{ width: '100%' }}>
                 <thead>
                   <tr>
-                    <th>Food Name</th>
-                    <th>Category</th>
-                    <th>Price</th>
-                    <th>Serving Period</th>
-                    <th>Availability</th>
-                    <th style={{ textAlign: 'center' }}>Actions</th>
+                    <th style={{ width: '76px', padding: '0.85rem 0.9rem' }}>Food Image</th>
+                    <th style={{ minWidth: '190px', padding: '0.85rem 0.9rem' }}>Food Name</th>
+                    <th style={{ width: '125px', padding: '0.85rem 0.9rem' }}>Meal Period</th>
+                    <th style={{ width: '115px', padding: '0.85rem 0.9rem' }}>Price</th>
+                    <th style={{ width: '150px', textAlign: 'center', padding: '0.85rem 0.9rem' }}>Available Portions</th>
+                    <th style={{ width: '150px', padding: '0.85rem 0.9rem' }}>Availability Status</th>
+                    <th style={{ width: '175px', textAlign: 'center', padding: '0.85rem 0.9rem' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredFoodItems.length === 0 ? (
                     <tr>
-                      <td colSpan="6" style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)' }}>
+                      <td colSpan="7" style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)' }}>
                         No food items match the search criteria.
                       </td>
                     </tr>
                   ) : (
-                    filteredFoodItems.map((item) => (
-                      <tr key={item._id}>
-                        <td>
-                          <div style={{ fontWeight: 600 }}>{item.name}</div>
-                          {item.description && (
-                            <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', maxWidth: '240px' }}>
-                              {item.description}
+                    filteredFoodItems.map((item) => {
+                      const imgSrc = resolveFoodImage(item);
+                      const availMeta = getFoodAvailabilityMeta(item, lowStockThreshold);
+                      const mealPeriod = item.servingPeriod || item.category || 'Lunch';
+
+                      return (
+                        <tr key={item._id}>
+                          <td style={{ verticalAlign: 'middle', padding: '0.85rem 0.9rem' }}>
+                            <div
+                              style={{
+                                width: '44px',
+                                height: '44px',
+                                borderRadius: 'var(--radius-sm)',
+                                overflow: 'hidden',
+                                background: 'var(--bg-elevated)',
+                                border: '1px solid var(--border-subtle)',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                color: 'var(--color-primary)'
+                              }}
+                            >
+                              {imgSrc ? (
+                                <img
+                                  src={imgSrc}
+                                  alt={item.name}
+                                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                                />
+                              ) : (
+                                <Utensils size={16} />
+                              )}
                             </div>
-                          )}
-                        </td>
-                        <td>
-                          <span className="badge badge-faculty">{item.category}</span>
-                        </td>
-                        <td style={{ fontWeight: 600 }}>
-                          ₹{item.price} <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)', fontWeight: 400 }}>/{item.portionUnit || 'plate'}</span>
-                        </td>
-                        <td>
-                          <span className="badge badge-staff" style={{ fontSize: '0.78rem' }}>
-                            {item.servingPeriod || item.category || 'Lunch'}
-                          </span>
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAvailability(item)}
-                            disabled={togglingItemId === item._id}
-                            className={`badge ${item.isAvailable ? 'badge-student' : 'badge-staff'}`}
-                            style={{
-                              cursor: 'pointer',
-                              border: 'none',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.35rem',
-                              padding: '0.35rem 0.65rem',
-                              transition: 'all 0.15s ease'
-                            }}
-                            title={item.isAvailable ? 'Click to mark Unavailable' : 'Click to mark Available'}
-                          >
-                            {item.isAvailable ? (
-                              <>
-                                <CheckCircle2 size={13} />
-                                <span>Available</span>
-                              </>
-                            ) : (
-                              <>
-                                <X size={13} />
-                                <span>Unavailable</span>
-                              </>
+                          </td>
+                          <td style={{ verticalAlign: 'middle', padding: '0.85rem 0.9rem' }}>
+                            <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{item.name}</div>
+                            {item.description && (
+                              <div style={{ fontSize: '0.78rem', color: 'var(--text-dim)', maxWidth: '250px', marginTop: '0.15rem', lineHeight: 1.4 }}>
+                                {item.description}
+                              </div>
                             )}
-                          </button>
-                        </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'inline-flex', gap: '0.4rem', alignItems: 'center' }}>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => openEditItemModal(item)}
-                              title="Edit Food Item"
-                              style={{ padding: '0.35rem 0.6rem', fontSize: '0.8rem' }}
-                            >
-                              <Edit size={14} />
-                              <span>Edit</span>
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() => handleDeleteFoodItem(item)}
-                              disabled={deletingItemId === item._id}
-                              title="Delete Food Item"
-                              style={{ padding: '0.35rem 0.6rem', fontSize: '0.8rem', color: 'var(--color-accent-rose)' }}
-                            >
-                              <Trash2 size={14} />
-                              <span>{deletingItemId === item._id ? 'Deleting...' : 'Delete'}</span>
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))
+                          </td>
+                          <td style={{ verticalAlign: 'middle', whiteSpace: 'nowrap', padding: '0.85rem 0.9rem' }}>
+                            <span className="badge badge-faculty">{mealPeriod}</span>
+                          </td>
+                          <td style={{ verticalAlign: 'middle', whiteSpace: 'nowrap', padding: '0.85rem 0.9rem' }}>
+                            <div style={{ fontWeight: 700, color: 'var(--color-primary)' }}>
+                              ₹{item.price}
+                            </div>
+                            <div style={{ fontSize: '0.74rem', color: 'var(--text-dim)', textTransform: 'capitalize' }}>
+                              per {item.portionUnit || 'Plate'}
+                            </div>
+                          </td>
+                          <td style={{ verticalAlign: 'middle', textAlign: 'center', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', padding: '0.85rem 0.9rem' }}>
+                            {typeof item.availablePortions === 'number' ? item.availablePortions : '—'}
+                          </td>
+                          <td style={{ verticalAlign: 'middle', whiteSpace: 'nowrap', padding: '0.85rem 0.9rem' }}>
+                            <span className={`badge ${availMeta.badgeClass}`} style={availMeta.badgeStyle}>
+                              {availMeta.status}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap', padding: '0.85rem 0.9rem' }}>
+                            <div style={{ display: 'inline-flex', gap: '0.5rem', alignItems: 'center', justifyContent: 'center' }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() => openEditItemModal(item)}
+                                title="Edit Food Item"
+                                style={{ padding: '0.38rem 0.7rem', fontSize: '0.8rem' }}
+                              >
+                                <Edit size={14} />
+                                <span>Edit</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => handleDeleteFoodItem(item)}
+                                disabled={deletingItemId === item._id}
+                                title="Delete Food Item"
+                                style={{ padding: '0.38rem 0.7rem', fontSize: '0.8rem' }}
+                              >
+                                <Trash2 size={14} />
+                                <span>{deletingItemId === item._id ? 'Deleting...' : 'Delete'}</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>
@@ -2073,7 +2272,7 @@ const StaffDashboard = () => {
           </div>
 
           {/* Status Filters */}
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1.25rem' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
             {[
               { key: 'all', label: `All Orders (${orderStatusCounts.all})` },
               { key: 'pending', label: `Pending (${orderStatusCounts.pending})` },
@@ -2090,6 +2289,52 @@ const StaffDashboard = () => {
                 {f.label}
               </button>
             ))}
+          </div>
+
+          {/* Dynamic Order Search Bar */}
+          <div style={{ position: 'relative', marginBottom: '1.25rem', maxWidth: '460px' }}>
+            <Search
+              size={16}
+              style={{
+                position: 'absolute',
+                left: '0.85rem',
+                top: '50%',
+                transform: 'translateY(-50%)',
+                color: 'var(--text-dim)',
+                pointerEvents: 'none'
+              }}
+            />
+            <input
+              id="staff-order-search-input"
+              type="text"
+              className="form-input"
+              style={{ paddingLeft: '2.35rem', paddingRight: orderSearchQuery ? '2.25rem' : undefined }}
+              placeholder="Search by Order ID, Student/Faculty name, or Food Item..."
+              value={orderSearchQuery}
+              onChange={(e) => setOrderSearchQuery(e.target.value)}
+            />
+            {orderSearchQuery && (
+              <button
+                type="button"
+                aria-label="Clear order search"
+                onClick={() => setOrderSearchQuery('')}
+                style={{
+                  position: 'absolute',
+                  right: '0.65rem',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-muted)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  padding: '0.2rem'
+                }}
+              >
+                <X size={15} />
+              </button>
+            )}
           </div>
 
           {ordersError && (
@@ -2117,7 +2362,9 @@ const StaffDashboard = () => {
                 No Orders Found
               </div>
               <div style={{ fontSize: '0.85rem' }}>
-                {orderStatusFilter === 'all'
+                {orderSearchQuery.trim()
+                  ? `No orders match "${orderSearchQuery.trim()}".`
+                  : orderStatusFilter === 'all'
                   ? 'No orders have been placed by students or faculty yet.'
                   : `No orders with status "${orderStatusFilter}".`}
               </div>
@@ -2134,84 +2381,294 @@ const StaffDashboard = () => {
                     <th>Quantity</th>
                     <th>Total Amount</th>
                     <th>Order Date & Time</th>
+                    <th>Pickup Window</th>
                     <th>Order Status</th>
                     <th style={{ textAlign: 'center' }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredStaffOrders.map((order) => (
-                    <tr key={order._id}>
-                      <td>
-                        <div style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--text-main)', fontWeight: 600 }}>
-                          {order._id}
-                        </div>
-                        {order.couponCode && (
-                          <div style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--color-accent-cyan)' }}>
-                            {order.couponCode}
+                  {filteredStaffOrders.map((order) => {
+                    const nextStatus = getNextAllowedOrderStatus(order.status);
+                    return (
+                      <tr key={order._id}>
+                        <td>
+                          <div style={{ fontFamily: 'monospace', fontSize: '0.78rem', color: 'var(--text-main)', fontWeight: 600 }}>
+                            {order._id}
                           </div>
-                        )}
-                      </td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{order.user?.name || 'Unknown User'}</div>
-                        <span
-                          className={`badge ${order.user?.role === 'faculty' ? 'badge-faculty' : 'badge-student'}`}
-                          style={{ fontSize: '0.65rem', padding: '0.1rem 0.45rem', marginTop: '0.2rem' }}
-                        >
-                          {order.user?.role === 'faculty' ? 'Faculty' : 'Student'}
-                        </span>
-                      </td>
-                      <td style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                        {order.user?.email || '—'}
-                      </td>
-                      <td style={{ fontWeight: 600 }}>
-                        {order.foodItem?.name || 'Unknown Item'}
-                      </td>
-                      <td>
-                        {order.quantity} {order.foodItem?.portionUnit || 'portion'}(s)
-                      </td>
-                      <td style={{ fontWeight: 700, color: 'var(--color-primary)' }}>
-                        ₹{order.totalAmount}
-                      </td>
-                      <td style={{ fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
-                        <div>{order.createdAt ? new Date(order.createdAt).toLocaleString() : '—'}</div>
-                        {order.pickupDate && (
-                          <div style={{ fontSize: '0.73rem', color: 'var(--text-dim)' }}>
-                            Pickup: {new Date(order.pickupDate).toISOString().split('T')[0]}
+                          {order.couponCode && (
+                            <div style={{ fontFamily: 'monospace', fontSize: '0.75rem', color: 'var(--color-accent-cyan)' }}>
+                              {order.couponCode}
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          <div style={{ fontWeight: 600 }}>{order.user?.name || 'Unknown User'}</div>
+                          <span
+                            className={`badge ${order.user?.role === 'faculty' ? 'badge-faculty' : 'badge-student'}`}
+                            style={{ fontSize: '0.65rem', padding: '0.1rem 0.45rem', marginTop: '0.2rem' }}
+                          >
+                            {order.user?.role === 'faculty' ? 'Faculty' : 'Student'}
+                          </span>
+                        </td>
+                        <td style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                          {order.user?.email || '—'}
+                        </td>
+                        <td style={{ fontWeight: 600 }}>
+                          {order.foodItem?.name || 'Unknown Item'}
+                        </td>
+                        <td>
+                          {order.quantity} {order.foodItem?.portionUnit || 'portion'}(s)
+                        </td>
+                        <td style={{ fontWeight: 700, color: 'var(--color-primary)' }}>
+                          ₹{order.totalAmount}
+                        </td>
+                        <td style={{ fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+                          <div>{formatOrderDateTime(order.createdAt)}</div>
+                        </td>
+                        <td style={{ fontSize: '0.84rem', whiteSpace: 'nowrap', fontWeight: 600, color: 'var(--color-primary)' }}>
+                          {getOrderPickupWindow(order)}
+                        </td>
+                        <td>{getOrderStatusBadge(order.status)}</td>
+                        <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                          <div style={{ display: 'inline-flex', gap: '0.45rem', alignItems: 'center', justifyContent: 'center' }}>
+                            <button
+                              type="button"
+                              className="btn btn-secondary btn-sm"
+                              style={{ padding: '0.32rem 0.65rem', fontSize: '0.78rem' }}
+                              onClick={() => setViewOrderModalItem(order)}
+                            >
+                              <Eye size={14} />
+                              <span>View</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              style={{
+                                padding: '0.32rem 0.65rem',
+                                fontSize: '0.78rem',
+                                ...(nextStatus
+                                  ? {}
+                                  : { opacity: 0.45, cursor: 'not-allowed' })
+                              }}
+                              disabled={!nextStatus || updatingOrderId === order._id}
+                              title={
+                                nextStatus
+                                  ? `Update status (${order.status} → ${nextStatus})`
+                                  : `Order is ${order.status} and cannot be modified`
+                              }
+                              onClick={() => openUpdateStatusModal(order)}
+                            >
+                              <RefreshCw size={13} />
+                              <span>{updatingOrderId === order._id ? 'Updating...' : 'Update Status'}</span>
+                            </button>
                           </div>
-                        )}
-                      </td>
-                      <td>{getOrderStatusBadge(order.status)}</td>
-                      <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                        {order.status === 'pending' ? (
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
-                            disabled={updatingOrderId === order._id}
-                            onClick={() => handleUpdateOrderStatus(order._id, 'confirmed')}
-                          >
-                            {updatingOrderId === order._id ? 'Updating...' : 'Confirm Order'}
-                          </button>
-                        ) : order.status === 'confirmed' ? (
-                          <button
-                            type="button"
-                            className="btn btn-primary btn-sm"
-                            style={{ padding: '0.3rem 0.65rem', fontSize: '0.78rem' }}
-                            disabled={updatingOrderId === order._id}
-                            onClick={() => handleUpdateOrderStatus(order._id, 'completed')}
-                          >
-                            {updatingOrderId === order._id ? 'Updating...' : 'Mark Completed'}
-                          </button>
-                        ) : (
-                          <span style={{ fontSize: '0.8rem', color: 'var(--text-dim)' }}>—</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
+        </div>
+      )}
+
+      {/* VIEW ORDER DETAILS MODAL */}
+      {viewOrderModalItem && (
+        <div className="modal-backdrop">
+          <div className="modal-content">
+            <div className="modal-header">
+              <h3 style={{ fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <Receipt size={18} color="var(--color-primary)" />
+                <span>Order Details</span>
+              </h3>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setViewOrderModalItem(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem', fontSize: '0.88rem' }}>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Order ID</div>
+                  <div style={{ fontFamily: 'monospace', fontWeight: 600, wordBreak: 'break-all' }}>{viewOrderModalItem._id}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Coupon Code</div>
+                  <div style={{ fontFamily: 'monospace', fontWeight: 700, color: 'var(--color-accent-cyan)' }}>
+                    {viewOrderModalItem.couponCode || '—'}
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Student / Faculty</div>
+                  <div style={{ fontWeight: 600 }}>
+                    {viewOrderModalItem.user?.name || 'Unknown User'}{' '}
+                    <span className={`badge ${viewOrderModalItem.user?.role === 'faculty' ? 'badge-faculty' : 'badge-student'}`} style={{ fontSize: '0.65rem', marginLeft: '0.25rem' }}>
+                      {viewOrderModalItem.user?.role === 'faculty' ? 'Faculty' : 'Student'}
+                    </span>
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Email</div>
+                  <div style={{ color: 'var(--text-muted)', wordBreak: 'break-all' }}>{viewOrderModalItem.user?.email || '—'}</div>
+                </div>
+                {viewOrderModalItem.user?.department && (
+                  <div>
+                    <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Department</div>
+                    <div>{viewOrderModalItem.user.department}</div>
+                  </div>
+                )}
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Order Status</div>
+                  <div style={{ marginTop: '0.15rem' }}>{getOrderStatusBadge(viewOrderModalItem.status)}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Food Item</div>
+                  <div style={{ fontWeight: 600 }}>{viewOrderModalItem.foodItem?.name || 'Unknown Item'}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Quantity</div>
+                  <div>
+                    {viewOrderModalItem.quantity} {viewOrderModalItem.foodItem?.portionUnit || 'portion'}(s)
+                  </div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Unit Price</div>
+                  <div>₹{viewOrderModalItem.unitPrice}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Total Amount</div>
+                  <div style={{ fontWeight: 700, color: 'var(--color-primary)' }}>₹{viewOrderModalItem.totalAmount}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Order Date &amp; Time</div>
+                  <div>{formatOrderDateTime(viewOrderModalItem.createdAt)}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem' }}>Pickup Window</div>
+                  <div style={{ fontWeight: 600, color: 'var(--color-primary)' }}>{getOrderPickupWindow(viewOrderModalItem)}</div>
+                </div>
+              </div>
+
+              <div style={{ marginTop: '1rem', padding: '0.75rem', borderRadius: 'var(--radius-sm)', background: 'var(--bg-elevated)', border: '1px solid var(--border-subtle)', fontSize: '0.85rem' }}>
+                <div style={{ color: 'var(--text-dim)', fontSize: '0.75rem', marginBottom: '0.2rem' }}>Notes</div>
+                <div>{viewOrderModalItem.notes && viewOrderModalItem.notes.trim() ? viewOrderModalItem.notes : 'No special notes provided.'}</div>
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              {getNextAllowedOrderStatus(viewOrderModalItem.status) && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => {
+                    const target = viewOrderModalItem;
+                    setViewOrderModalItem(null);
+                    openUpdateStatusModal(target);
+                  }}
+                >
+                  Update Status
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setViewOrderModalItem(null)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* UPDATE ORDER STATUS MODAL */}
+      {statusModalOrder && (
+        <div className="modal-backdrop">
+          <div className="modal-content">
+            <div className="modal-header">
+              <h3 style={{ fontSize: '1.2rem' }}>Update Order Status</h3>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setStatusModalOrder(null)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmStatusUpdate}>
+              <div className="modal-body">
+                <div style={{ background: 'var(--bg-elevated)', padding: '0.85rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', marginBottom: '1rem', fontSize: '0.86rem' }}>
+                  <div style={{ marginBottom: '0.35rem' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Order:</span>{' '}
+                    <strong style={{ fontFamily: 'monospace' }}>{statusModalOrder.couponCode || statusModalOrder._id}</strong>
+                  </div>
+                  <div style={{ marginBottom: '0.35rem' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Customer:</span>{' '}
+                    <strong>{statusModalOrder.user?.name || 'Unknown User'}</strong>
+                  </div>
+                  <div style={{ marginBottom: '0.35rem' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>Item:</span>{' '}
+                    <strong>{statusModalOrder.foodItem?.name || 'Unknown Item'}</strong> × {statusModalOrder.quantity}
+                  </div>
+                  <div>
+                    <span style={{ color: 'var(--text-muted)' }}>Order Date &amp; Time:</span>{' '}
+                    <strong>{formatOrderDateTime(statusModalOrder.createdAt)}</strong>
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label">Current Status</label>
+                  <div>{getOrderStatusBadge(statusModalOrder.status)}</div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" htmlFor="staff-next-order-status">Next Status (Workflow: Pending → Confirmed → Completed)</label>
+                  <select
+                    id="staff-next-order-status"
+                    className="form-select"
+                    value={selectedNextStatus}
+                    onChange={(e) => setSelectedNextStatus(e.target.value)}
+                    required
+                  >
+                    {statusModalOrder.status === 'pending' && (
+                      <option value="confirmed">Confirmed</option>
+                    )}
+                    {statusModalOrder.status === 'confirmed' && (
+                      <option value="completed">Completed</option>
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setStatusModalOrder(null)}
+                  disabled={updatingOrderId === statusModalOrder._id}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={updatingOrderId === statusModalOrder._id}
+                >
+                  {updatingOrderId === statusModalOrder._id
+                    ? 'Updating...'
+                    : selectedNextStatus === 'confirmed'
+                    ? 'Confirm Order'
+                    : 'Mark Completed'}
+                </button>
+              </div>
+            </form>
+          </div>
         </div>
       )}
 
@@ -2240,8 +2697,9 @@ const StaffDashboard = () => {
                 )}
 
                 <div className="form-group">
-                  <label className="form-label">Food Item Name *</label>
+                  <label className="form-label" htmlFor="edit-food-name">Food Name *</label>
                   <input
+                    id="edit-food-name"
                     type="text"
                     className="form-input"
                     value={editItemName}
@@ -2250,44 +2708,26 @@ const StaffDashboard = () => {
                   />
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+                <div className="staff-form-row-2">
                   <div className="form-group">
-                    <label className="form-label">Category *</label>
+                    <label className="form-label" htmlFor="edit-food-period">Meal Period *</label>
                     <select
-                      className="form-select"
-                      value={editItemCategory}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setEditItemCategory(val);
-                        if (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(val)) {
-                          setEditItemServingPeriod(val);
-                        }
-                      }}
-                    >
-                      {categoryOptions.map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Serving Period *</label>
-                    <select
+                      id="edit-food-period"
                       className="form-select"
                       value={editItemServingPeriod}
                       onChange={(e) => setEditItemServingPeriod(e.target.value)}
+                      required
                     >
                       {servingPeriodOptions.map((p) => (
                         <option key={p} value={p}>{p}</option>
                       ))}
                     </select>
                   </div>
-                </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
                   <div className="form-group">
-                    <label className="form-label">Price (₹) *</label>
+                    <label className="form-label" htmlFor="edit-food-price">Price (₹) *</label>
                     <input
+                      id="edit-food-price"
                       type="number"
                       min="0"
                       step="0.5"
@@ -2297,38 +2737,131 @@ const StaffDashboard = () => {
                       required
                     />
                   </div>
+                </div>
 
+                <div className="staff-form-row-2">
                   <div className="form-group">
-                    <label className="form-label">Portion Unit</label>
+                    <label className="form-label" htmlFor="edit-food-unit">Portion Unit *</label>
                     <input
+                      id="edit-food-unit"
                       type="text"
+                      list="portion-unit-suggestions"
                       className="form-input"
                       value={editItemUnit}
                       onChange={(e) => setEditItemUnit(e.target.value)}
+                      required
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="edit-food-portions">Available Portions *</label>
+                    <input
+                      id="edit-food-portions"
+                      type="number"
+                      min="0"
+                      step="1"
+                      className="form-input"
+                      value={editItemPortions}
+                      onChange={(e) => setEditItemPortions(e.target.value)}
+                      required
                     />
                   </div>
                 </div>
 
+                {editItemPortions !== '' && !Number.isNaN(Number(editItemPortions)) && Number(editItemPortions) >= 0 && (() => {
+                  const previewMeta = getFoodAvailabilityMeta(
+                    { availablePortions: parseInt(editItemPortions, 10), isAvailable: parseInt(editItemPortions, 10) > 0 },
+                    lowStockThreshold
+                  );
+                  return (
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '0.6rem 0.85rem',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-elevated)',
+                        border: '1px solid var(--border-subtle)',
+                        marginBottom: '1rem',
+                        fontSize: '0.82rem'
+                      }}
+                    >
+                      <span style={{ color: 'var(--text-muted)' }}>Auto Availability Status:</span>
+                      <span className={`badge ${previewMeta.badgeClass}`} style={previewMeta.badgeStyle}>
+                        {previewMeta.status}
+                      </span>
+                    </div>
+                  );
+                })()}
+
                 <div className="form-group">
-                  <label className="form-label">Description / Ingredients</label>
+                  <label className="form-label" htmlFor="edit-food-desc">Description (Optional)</label>
                   <textarea
+                    id="edit-food-desc"
                     className="form-input"
-                    rows="3"
+                    rows="2"
                     value={editItemDescription}
                     onChange={(e) => setEditItemDescription(e.target.value)}
                   />
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Availability Status *</label>
-                  <select
-                    className="form-select"
-                    value={editItemIsAvailable ? 'true' : 'false'}
-                    onChange={(e) => setEditItemIsAvailable(e.target.value === 'true')}
-                  >
-                    <option value="true">Available (Visible in ordering menu & Daily Food Entry)</option>
-                    <option value="false">Unavailable (Hidden from ordering menu & Daily Food Entry)</option>
-                  </select>
+                  <label className="form-label" htmlFor="edit-food-image-url">Food Image (Optional)</label>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}>
+                    <input
+                      id="edit-food-image-file"
+                      type="file"
+                      accept="image/*"
+                      style={{ display: 'none' }}
+                      onChange={(e) => handleImageFileSelect(e, true)}
+                    />
+                    <label
+                      htmlFor="edit-food-image-file"
+                      className="btn btn-secondary btn-sm"
+                      style={{ cursor: 'pointer', flexShrink: 0 }}
+                    >
+                      <ImageIcon size={14} />
+                      <span>{editItemImageUploading ? 'Processing...' : 'Upload Image'}</span>
+                    </label>
+                    {editItemImage && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        onClick={() => setEditItemImage('')}
+                      >
+                        <X size={14} />
+                        <span>Remove</span>
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    id="edit-food-image-url"
+                    type="text"
+                    className="form-input"
+                    placeholder="Or paste image URL (https://...)"
+                    value={editItemImage.startsWith('data:') ? '' : editItemImage}
+                    onChange={(e) => setEditItemImage(e.target.value)}
+                  />
+                  {editItemImage && (
+                    <div
+                      style={{
+                        marginTop: '0.65rem',
+                        borderRadius: 'var(--radius-md)',
+                        overflow: 'hidden',
+                        border: '1px solid var(--border-subtle)',
+                        background: 'var(--bg-elevated)',
+                        height: '130px',
+                        width: '100%'
+                      }}
+                    >
+                      <img
+                        src={editItemImage}
+                        alt="Food preview"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    </div>
+                  )}
                 </div>
               </div>
 

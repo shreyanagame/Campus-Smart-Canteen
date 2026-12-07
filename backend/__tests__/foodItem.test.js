@@ -400,4 +400,79 @@ describe('Food Items Module', () => {
       expect(upmaInDB.isAvailable).toBe(false);
     });
   });
+
+  describe('5. Smart Availability & Available Portions Logic', () => {
+    let smartItemId;
+
+    test('TC-FOOD-18: Rejects negative availablePortions on creation (400)', async () => {
+      const res = await request(app)
+        .post('/api/food-items')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          name: 'Invalid Stock Item',
+          servingPeriod: 'Breakfast',
+          price: 40,
+          portionUnit: 'Plate',
+          availablePortions: -5
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+    });
+
+    test('TC-FOOD-19: Creating item with servingPeriod only syncs category and computes Available / Low Stock / Sold Out', async () => {
+      const createRes = await request(app)
+        .post('/api/food-items')
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({
+          name: 'Paneer Paratha',
+          servingPeriod: 'Breakfast',
+          price: 45,
+          portionUnit: 'Plate',
+          availablePortions: 12,
+          image: 'https://example.com/paratha.jpg'
+        });
+
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.data.category).toBe('Breakfast');
+      expect(createRes.body.data.servingPeriod).toBe('Breakfast');
+      expect(createRes.body.data.availablePortions).toBe(12);
+      expect(createRes.body.data.availabilityStatus).toBe('Available');
+      expect(createRes.body.data.isAvailable).toBe(true);
+      expect(createRes.body.data.image).toBe('https://example.com/paratha.jpg');
+      smartItemId = createRes.body.data._id;
+
+      // Update to Low Stock (1..5 portions)
+      const lowRes = await request(app)
+        .put(`/api/food-items/${smartItemId}`)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({ availablePortions: 3 });
+
+      expect(lowRes.status).toBe(200);
+      expect(lowRes.body.data.availabilityStatus).toBe('Low Stock');
+      expect(lowRes.body.data.isAvailable).toBe(true);
+
+      // Update to Sold Out (0 portions)
+      const soldOutRes = await request(app)
+        .put(`/api/food-items/${smartItemId}`)
+        .set('Authorization', `Bearer ${staffToken}`)
+        .send({ availablePortions: 0 });
+
+      expect(soldOutRes.status).toBe(200);
+      expect(soldOutRes.body.data.availabilityStatus).toBe('Sold Out');
+      expect(soldOutRes.body.data.isAvailable).toBe(false);
+    });
+
+    test('TC-FOOD-20: Student Menu with includeSoldOut=true sees Sold Out item with 0 portions', async () => {
+      const res = await request(app)
+        .get('/api/food-items?includeSoldOut=true')
+        .set('Authorization', `Bearer ${studentToken}`);
+
+      expect(res.status).toBe(200);
+      const found = res.body.data.find((i) => i._id === smartItemId);
+      expect(found).toBeDefined();
+      expect(found.availabilityStatus).toBe('Sold Out');
+      expect(found.availablePortions).toBe(0);
+    });
+  });
 });

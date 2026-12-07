@@ -3,6 +3,19 @@ const Order = require('../models/Order');
 const FoodItem = require('../models/FoodItem');
 const User = require('../models/User');
 const { notifyNewOrder } = require('../services/notificationService');
+const {
+  getISTDateTimeParts,
+  resolveOrderMealPeriod,
+  getMealPeriodOrderStatus,
+  getPickupWindowForOrder
+} = require('../utils/mealSchedule');
+
+const attachPickupWindow = (orderDoc) => {
+  if (!orderDoc) return orderDoc;
+  const obj = typeof orderDoc.toObject === 'function' ? orderDoc.toObject() : { ...orderDoc };
+  obj.pickupWindow = getPickupWindowForOrder(obj);
+  return obj;
+};
 
 /**
  * Generate a unique coupon code with format CANTEEN-XXXXXX
@@ -27,23 +40,82 @@ const createOrder = async (req, res, next) => {
       });
     }
 
-    if (!foodItem.isAvailable) {
+    const mealPeriod = resolveOrderMealPeriod(foodItem);
+    const scheduleStatus = getMealPeriodOrderStatus(mealPeriod, new Date());
+    if (!scheduleStatus.allowed) {
       return res.status(400).json({
         success: false,
-        message: `"${foodItem.name}" is currently marked out of stock or unavailable for pre-ordering`
+        message: scheduleStatus.message,
+        code: scheduleStatus.isRemovedFromSchedule ? 'MEAL_PERIOD_UNSUPPORTED' : 'ORDER_DEADLINE_PASSED',
+        mealPeriod: scheduleStatus.mealPeriod,
+        deadline: scheduleStatus.deadlineLabel,
+        pickupWindow: scheduleStatus.pickupWindow
       });
     }
 
-    const orderQty = parseInt(quantity, 10) || 1;
-    if (orderQty < 1) {
+    const orderQty = parseInt(quantity, 10);
+    if (Number.isNaN(orderQty) || orderQty < 1) {
       return res.status(400).json({
         success: false,
         message: 'Order quantity must be at least 1'
       });
     }
 
-    // Target date defaults to today UTC start of day if not specified
-    const targetDate = pickupDate ? new Date(pickupDate) : new Date();
+    const hasTrackedPortions = typeof foodItem.availablePortions === 'number';
+
+    if (!foodItem.isAvailable || (hasTrackedPortions && foodItem.availablePortions <= 0)) {
+      return res.status(400).json({
+        success: false,
+        message: `"${foodItem.name}" is currently Sold Out or unavailable for ordering`
+      });
+    }
+
+    let decrementedStock = false;
+    if (hasTrackedPortions) {
+      if (orderQty > foodItem.availablePortions) {
+        return res.status(400).json({
+          success: false,
+          message: `Only ${foodItem.availablePortions} portion(s) available for "${foodItem.name}". You cannot order ${orderQty}.`
+        });
+      }
+
+      // Atomic conditional decrement to prevent overselling on concurrent orders
+      const updatedFoodItem = await FoodItem.findOneAndUpdate(
+        {
+          _id: foodItem._id,
+          isAvailable: true,
+          availablePortions: { $gte: orderQty }
+        },
+        [
+          {
+            $set: {
+              availablePortions: { $subtract: ['$availablePortions', orderQty] },
+              isAvailable: {
+                $gt: [{ $subtract: ['$availablePortions', orderQty] }, 0]
+              }
+            }
+          }
+        ],
+        { new: true }
+      );
+
+      if (!updatedFoodItem) {
+        const latest = await FoodItem.findById(foodItem._id);
+        const remaining = latest && typeof latest.availablePortions === 'number' ? latest.availablePortions : 0;
+        return res.status(400).json({
+          success: false,
+          message:
+            remaining <= 0
+              ? `"${foodItem.name}" is currently Sold Out`
+              : `Insufficient portions available for "${foodItem.name}". Only ${remaining} portion(s) remaining.`
+        });
+      }
+      decrementedStock = true;
+    }
+
+    // Target date defaults to today (Asia/Kolkata) UTC start of day if not specified
+    const istParts = getISTDateTimeParts(new Date());
+    const targetDate = pickupDate ? new Date(pickupDate) : new Date(`${istParts.dateStr}T00:00:00.000Z`);
     targetDate.setUTCHours(0, 0, 0, 0);
 
     const totalAmount = Math.round(foodItem.price * orderQty * 100) / 100;
@@ -56,20 +128,33 @@ const createOrder = async (req, res, next) => {
       collisionCheck = await Order.findOne({ couponCode });
     }
 
-    const order = await Order.create({
-      user: req.user._id,
-      foodItem: foodItem._id,
-      quantity: orderQty,
-      unitPrice: foodItem.price,
-      totalAmount,
-      couponCode,
-      pickupDate: targetDate,
-      status: 'confirmed',
-      notes: notes || ''
-    });
+    let order;
+    try {
+      order = await Order.create({
+        user: req.user._id,
+        foodItem: foodItem._id,
+        quantity: orderQty,
+        unitPrice: foodItem.price,
+        totalAmount,
+        couponCode,
+        pickupDate: targetDate,
+        pickupWindow: scheduleStatus.pickupWindow,
+        status: 'confirmed',
+        stockDeducted: decrementedStock,
+        notes: notes || ''
+      });
+    } catch (createErr) {
+      if (decrementedStock) {
+        await FoodItem.findByIdAndUpdate(foodItem._id, {
+          $inc: { availablePortions: orderQty },
+          $set: { isAvailable: true }
+        });
+      }
+      throw createErr;
+    }
 
     const populatedOrder = await Order.findById(order._id)
-      .populate('foodItem', 'name category price portionUnit description')
+      .populate('foodItem', 'name category servingPeriod price portionUnit description image availablePortions isAvailable')
       .populate('user', 'name email role department');
 
     // Trigger automated notification for Staff on successful Student/Faculty order
@@ -78,7 +163,7 @@ const createOrder = async (req, res, next) => {
     return res.status(201).json({
       success: true,
       message: 'Meal pre-order placed successfully',
-      order: populatedOrder
+      order: attachPickupWindow(populatedOrder)
     });
   } catch (error) {
     next(error);
@@ -91,13 +176,13 @@ const createOrder = async (req, res, next) => {
 const getMyOrders = async (req, res, next) => {
   try {
     const orders = await Order.find({ user: req.user._id })
-      .populate('foodItem', 'name category price portionUnit description isAvailable')
+      .populate('foodItem', 'name category servingPeriod price portionUnit description isAvailable')
       .sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,
       count: orders.length,
-      orders
+      orders: orders.map(attachPickupWindow)
     });
   } catch (error) {
     next(error);
@@ -110,7 +195,7 @@ const getMyOrders = async (req, res, next) => {
 const getOrderById = async (req, res, next) => {
   try {
     const order = await Order.findById(req.params.id)
-      .populate('foodItem', 'name category price portionUnit description')
+      .populate('foodItem', 'name category servingPeriod price portionUnit description')
       .populate('user', 'name email role department');
 
     if (!order) {
@@ -133,7 +218,7 @@ const getOrderById = async (req, res, next) => {
 
     return res.status(200).json({
       success: true,
-      order
+      order: attachPickupWindow(order)
     });
   } catch (error) {
     next(error);
@@ -179,17 +264,49 @@ const cancelOrder = async (req, res, next) => {
       });
     }
 
-    order.status = 'cancelled';
-    await order.save();
+    // Atomically transition to cancelled so concurrent requests cannot restore stock twice
+    const previousOrder = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        status: { $nin: ['cancelled', 'completed'] }
+      },
+      {
+        $set: {
+          status: 'cancelled',
+          stockDeducted: false
+        }
+      },
+      { new: false }
+    );
+
+    if (!previousOrder) {
+      return res.status(400).json({
+        success: false,
+        message: 'This order cannot be cancelled in its current state'
+      });
+    }
+
+    // Restore available portions only if stock was deducted for an active confirmed order
+    const hadDeductedStock =
+      previousOrder.status === 'confirmed' && previousOrder.stockDeducted !== false;
+    if (hadDeductedStock) {
+      await FoodItem.findOneAndUpdate(
+        { _id: previousOrder.foodItem, availablePortions: { $type: 'number' } },
+        {
+          $inc: { availablePortions: previousOrder.quantity },
+          $set: { isAvailable: true }
+        }
+      );
+    }
 
     const populatedOrder = await Order.findById(order._id)
-      .populate('foodItem', 'name category price portionUnit')
+      .populate('foodItem', 'name category servingPeriod price portionUnit')
       .populate('user', 'name email');
 
     return res.status(200).json({
       success: true,
       message: 'Pre-order cancelled successfully. Cancelled orders will not count toward active kitchen demand.',
-      order: populatedOrder
+      order: attachPickupWindow(populatedOrder)
     });
   } catch (error) {
     next(error);
@@ -260,7 +377,7 @@ const getAllOrders = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       count: orders.length,
-      orders
+      orders: orders.map(attachPickupWindow)
     });
   } catch (error) {
     next(error);
@@ -304,7 +421,7 @@ const updateOrderStatus = async (req, res, next) => {
       return res.status(200).json({
         success: true,
         message: `Order status is already ${order.status}`,
-        order: sameOrder
+        order: attachPickupWindow(sameOrder)
       });
     }
 
@@ -321,8 +438,62 @@ const updateOrderStatus = async (req, res, next) => {
       });
     }
 
+    let deductedOnConfirm = false;
+
+    // Deduct stock ONLY when an un-deducted pending order transitions to confirmed/completed
+    if (order.status === 'pending' && ['confirmed', 'completed'].includes(status) && !order.stockDeducted) {
+      const foodItem = await FoodItem.findById(order.foodItem);
+      if (foodItem && typeof foodItem.availablePortions === 'number') {
+        const updatedFoodItem = await FoodItem.findOneAndUpdate(
+          {
+            _id: foodItem._id,
+            isAvailable: true,
+            availablePortions: { $gte: order.quantity }
+          },
+          [
+            {
+              $set: {
+                availablePortions: { $subtract: ['$availablePortions', order.quantity] },
+                isAvailable: {
+                  $gt: [{ $subtract: ['$availablePortions', order.quantity] }, 0]
+                }
+              }
+            }
+          ],
+          { new: true }
+        );
+
+        if (!updatedFoodItem) {
+          const latest = await FoodItem.findById(foodItem._id);
+          const remaining = latest && typeof latest.availablePortions === 'number' ? latest.availablePortions : 0;
+          return res.status(400).json({
+            success: false,
+            message:
+              remaining <= 0
+                ? `"${foodItem.name}" is currently Sold Out and cannot be confirmed`
+                : `Insufficient portions available for "${foodItem.name}". Only ${remaining} portion(s) remaining.`
+          });
+        }
+        deductedOnConfirm = true;
+      }
+    }
+
     order.status = status;
-    await order.save();
+    if (deductedOnConfirm) {
+      order.stockDeducted = true;
+    }
+
+    try {
+      await order.save();
+    } catch (saveErr) {
+      if (deductedOnConfirm) {
+        await FoodItem.findByIdAndUpdate(order.foodItem, {
+          $inc: { availablePortions: order.quantity },
+          $set: { isAvailable: true }
+        });
+      }
+      throw saveErr;
+    }
 
     const populatedOrder = await Order.findById(order._id)
       .populate('foodItem', 'name category price portionUnit servingPeriod')
@@ -331,7 +502,7 @@ const updateOrderStatus = async (req, res, next) => {
     return res.status(200).json({
       success: true,
       message: `Order status updated to "${status}" successfully`,
-      order: populatedOrder
+      order: attachPickupWindow(populatedOrder)
     });
   } catch (error) {
     next(error);

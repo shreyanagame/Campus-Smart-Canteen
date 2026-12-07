@@ -40,6 +40,11 @@ const orderSchema = new mongoose.Schema(
       type: Date,
       required: [true, 'Pickup date is required']
     },
+    pickupWindow: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     status: {
       type: String,
       enum: {
@@ -47,6 +52,10 @@ const orderSchema = new mongoose.Schema(
         message: '{VALUE} is not a valid order status'
       },
       default: 'confirmed'
+    },
+    stockDeducted: {
+      type: Boolean,
+      default: false
     },
     notes: {
       type: String,

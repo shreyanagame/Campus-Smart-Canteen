@@ -98,6 +98,14 @@ const validateFoodItem = [
     .optional()
     .isBoolean()
     .withMessage('isAvailable must be a boolean value'),
+  body('availablePortions')
+    .optional({ nullable: true })
+    .isInt({ min: 0 })
+    .withMessage('Available portions must be a non-negative integer'),
+  body('image')
+    .optional()
+    .isString()
+    .withMessage('Image must be a valid string'),
   body('description')
     .optional()
     .trim(),

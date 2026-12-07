@@ -2,13 +2,76 @@ const FoodItem = require('../models/FoodItem');
 const DailyRecord = require('../models/DailyRecord');
 const Order = require('../models/Order');
 
+const getLowStockThreshold = () => {
+  const raw = process.env.LOW_STOCK_THRESHOLD;
+  if (raw !== undefined && raw !== '') {
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      return parsed;
+    }
+  }
+  return 5;
+};
+
+const computeAvailabilityStatus = (item, threshold = getLowStockThreshold()) => {
+  const hasNumericStock = typeof item.availablePortions === 'number' && !Number.isNaN(item.availablePortions);
+  if (!item.isAvailable || (hasNumericStock && item.availablePortions <= 0)) {
+    return 'Sold Out';
+  }
+  if (hasNumericStock && item.availablePortions <= threshold) {
+    return 'Low Stock';
+  }
+  return 'Available';
+};
+
+const formatFoodItem = (doc, threshold = getLowStockThreshold(), soldToday = 0) => {
+  const obj = typeof doc.toObject === 'function' ? doc.toObject() : { ...doc };
+  return {
+    ...obj,
+    soldToday,
+    availabilityStatus: computeAvailabilityStatus(obj, threshold)
+  };
+};
+
+const getSoldTodayMap = async (foodItemIds = null) => {
+  const todayUTC = new Date();
+  todayUTC.setUTCHours(0, 0, 0, 0);
+
+  const matchStage = {
+    pickupDate: todayUTC,
+    status: { $in: ['confirmed', 'completed'] }
+  };
+  if (Array.isArray(foodItemIds) && foodItemIds.length > 0) {
+    matchStage.foodItem = { $in: foodItemIds };
+  }
+
+  const rows = await Order.aggregate([
+    { $match: matchStage },
+    {
+      $group: {
+        _id: '$foodItem',
+        soldToday: { $sum: '$quantity' }
+      }
+    }
+  ]);
+
+  const map = new Map();
+  rows.forEach((row) => {
+    if (row._id) {
+      map.set(row._id.toString(), row.soldToday || 0);
+    }
+  });
+  return map;
+};
+
 // @desc    Get all food items (menu)
 // @route   GET /api/food-items
 // @access  Public / Authenticated
 const getAllFoodItems = async (req, res, next) => {
   try {
-    const { category, servingPeriod, isAvailable, search } = req.query;
+    const { category, servingPeriod, isAvailable, includeSoldOut, search } = req.query;
     const filter = {};
+    const threshold = getLowStockThreshold();
 
     if (category) {
       filter.category = category;
@@ -16,22 +79,34 @@ const getAllFoodItems = async (req, res, next) => {
     if (servingPeriod) {
       filter.servingPeriod = servingPeriod;
     }
+
     if (isAvailable !== undefined) {
       filter.isAvailable = isAvailable === 'true';
     } else if (req.user && (req.user.role === 'student' || req.user.role === 'faculty')) {
-      // Students and faculty only see available food items for ordering
-      filter.isAvailable = true;
+      if (includeSoldOut === 'true') {
+        // Show active items plus quantity-depleted (Sold Out) items on Student Menu
+        filter.$or = [{ isAvailable: true }, { availablePortions: 0 }];
+      } else {
+        // Default: students/faculty only see currently available food items
+        filter.isAvailable = true;
+      }
     }
+
     if (search) {
       filter.name = { $regex: search, $options: 'i' };
     }
 
-    const foodItems = await FoodItem.find(filter).sort({ category: 1, name: 1 });
+    const foodItems = await FoodItem.find(filter).sort({ servingPeriod: 1, name: 1 });
+    const soldTodayMap = await getSoldTodayMap(foodItems.map((i) => i._id));
+    const formatted = foodItems.map((item) =>
+      formatFoodItem(item, threshold, soldTodayMap.get(item._id.toString()) || 0)
+    );
 
     return res.status(200).json({
       success: true,
-      count: foodItems.length,
-      data: foodItems
+      count: formatted.length,
+      lowStockThreshold: threshold,
+      data: formatted
     });
   } catch (error) {
     next(error);
@@ -52,9 +127,12 @@ const getFoodItemById = async (req, res, next) => {
       });
     }
 
+    const soldTodayMap = await getSoldTodayMap([foodItem._id]);
+    const soldToday = soldTodayMap.get(foodItem._id.toString()) || 0;
+
     return res.status(200).json({
       success: true,
-      data: foodItem
+      data: formatFoodItem(foodItem, getLowStockThreshold(), soldToday)
     });
   } catch (error) {
     next(error);
@@ -66,7 +144,17 @@ const getFoodItemById = async (req, res, next) => {
 // @access  Private (Staff, Admin)
 const createFoodItem = async (req, res, next) => {
   try {
-    const { name, category, price, description, isAvailable, portionUnit, servingPeriod } = req.body;
+    const {
+      name,
+      category,
+      price,
+      description,
+      isAvailable,
+      portionUnit,
+      servingPeriod,
+      availablePortions,
+      image
+    } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({
@@ -77,7 +165,7 @@ const createFoodItem = async (req, res, next) => {
 
     // Check if food item with same name already exists (case-insensitive)
     const existing = await FoodItem.findOne({
-      name: { $regex: new RegExp(`^${name.trim()}$`, 'i') }
+      name: { $regex: new RegExp(`^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
     });
 
     if (existing) {
@@ -87,7 +175,7 @@ const createFoodItem = async (req, res, next) => {
       });
     }
 
-    // Determine serving period: use provided value or infer from category if standard meal session
+    // Determine serving period and category (avoiding duplicate entry in UI while preserving compatibility)
     let resolvedServingPeriod = servingPeriod;
     if (!resolvedServingPeriod) {
       if (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(category)) {
@@ -97,13 +185,38 @@ const createFoodItem = async (req, res, next) => {
       }
     }
 
+    const resolvedCategory = category || (['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(resolvedServingPeriod) ? resolvedServingPeriod : 'Lunch');
+
+    // Parse and validate availablePortions if provided
+    let resolvedPortions = null;
+    let resolvedIsAvailable = isAvailable !== undefined ? Boolean(isAvailable) : true;
+
+    if (availablePortions !== undefined && availablePortions !== null && availablePortions !== '') {
+      const num = Number(availablePortions);
+      if (!Number.isInteger(num) || num < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Available portions must be a non-negative integer'
+        });
+      }
+      resolvedPortions = num;
+      // Smart availability: 0 portions -> Sold Out (isAvailable = false)
+      if (resolvedPortions === 0) {
+        resolvedIsAvailable = false;
+      } else if (isAvailable === undefined) {
+        resolvedIsAvailable = true;
+      }
+    }
+
     const foodItem = await FoodItem.create({
       name: name.trim(),
-      category: category || 'Lunch',
+      category: resolvedCategory,
       servingPeriod: resolvedServingPeriod,
       price: parseFloat(price),
       description: description ? description.trim() : '',
-      isAvailable: isAvailable !== undefined ? Boolean(isAvailable) : true,
+      isAvailable: resolvedIsAvailable,
+      availablePortions: resolvedPortions,
+      image: typeof image === 'string' ? image.trim() : '',
       portionUnit: portionUnit ? portionUnit.trim() : 'plate',
       createdBy: req.user._id
     });
@@ -111,7 +224,7 @@ const createFoodItem = async (req, res, next) => {
     return res.status(201).json({
       success: true,
       message: 'Food item created successfully',
-      data: foodItem
+      data: formatFoodItem(foodItem)
     });
   } catch (error) {
     next(error);
@@ -123,9 +236,19 @@ const createFoodItem = async (req, res, next) => {
 // @access  Private (Staff, Admin)
 const updateFoodItem = async (req, res, next) => {
   try {
-    const { name, category, price, description, isAvailable, portionUnit, servingPeriod } = req.body;
+    const {
+      name,
+      category,
+      price,
+      description,
+      isAvailable,
+      portionUnit,
+      servingPeriod,
+      availablePortions,
+      image
+    } = req.body;
 
-    let foodItem = await FoodItem.findById(req.params.id);
+    const foodItem = await FoodItem.findById(req.params.id);
     if (!foodItem) {
       return res.status(404).json({
         success: false,
@@ -136,7 +259,7 @@ const updateFoodItem = async (req, res, next) => {
     // If name is being updated, check if new name conflicts with another item
     if (name && name.trim().toLowerCase() !== foodItem.name.toLowerCase()) {
       const existing = await FoodItem.findOne({
-        name: { $regex: new RegExp(`^${name.trim()}$`, 'i') },
+        name: { $regex: new RegExp(`^${name.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
         _id: { $ne: req.params.id }
       });
       if (existing) {
@@ -148,19 +271,78 @@ const updateFoodItem = async (req, res, next) => {
       foodItem.name = name.trim();
     }
 
-    if (category) foodItem.category = category;
-    if (servingPeriod) foodItem.servingPeriod = servingPeriod;
-    if (price !== undefined) foodItem.price = parseFloat(price);
-    if (description !== undefined) foodItem.description = description ? description.trim() : '';
-    if (isAvailable !== undefined) foodItem.isAvailable = Boolean(isAvailable);
-    if (portionUnit) foodItem.portionUnit = portionUnit.trim();
+    if (servingPeriod) {
+      const allowedPeriods = ['Breakfast', 'Lunch', 'Snacks', 'Dinner', 'All-Day'];
+      if (!allowedPeriods.includes(servingPeriod)) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid meal period "${servingPeriod}"`
+        });
+      }
+      foodItem.servingPeriod = servingPeriod;
+      if (!category && ['Breakfast', 'Lunch', 'Snacks', 'Dinner'].includes(servingPeriod)) {
+        foodItem.category = servingPeriod;
+      }
+    }
+
+    if (category) {
+      foodItem.category = category;
+    }
+
+    if (price !== undefined) {
+      const parsedPrice = parseFloat(price);
+      if (Number.isNaN(parsedPrice) || parsedPrice < 0) {
+        return res.status(400).json({
+          success: false,
+          message: 'Price must be a non-negative number'
+        });
+      }
+      foodItem.price = parsedPrice;
+    }
+
+    if (description !== undefined) {
+      foodItem.description = description ? description.trim() : '';
+    }
+
+    if (portionUnit !== undefined && portionUnit.trim()) {
+      foodItem.portionUnit = portionUnit.trim();
+    }
+
+    if (image !== undefined) {
+      foodItem.image = typeof image === 'string' ? image.trim() : '';
+    }
+
+    if (availablePortions !== undefined) {
+      if (availablePortions === null || availablePortions === '') {
+        foodItem.availablePortions = null;
+        if (isAvailable !== undefined) {
+          foodItem.isAvailable = Boolean(isAvailable);
+        }
+      } else {
+        const num = Number(availablePortions);
+        if (!Number.isInteger(num) || num < 0) {
+          return res.status(400).json({
+            success: false,
+            message: 'Available portions must be a non-negative integer'
+          });
+        }
+        foodItem.availablePortions = num;
+        if (num === 0) {
+          foodItem.isAvailable = false;
+        } else {
+          foodItem.isAvailable = isAvailable !== undefined ? Boolean(isAvailable) : true;
+        }
+      }
+    } else if (isAvailable !== undefined) {
+      foodItem.isAvailable = Boolean(isAvailable);
+    }
 
     await foodItem.save();
 
     return res.status(200).json({
       success: true,
       message: 'Food item updated successfully',
-      data: foodItem
+      data: formatFoodItem(foodItem)
     });
   } catch (error) {
     next(error);
@@ -187,6 +369,9 @@ const deleteFoodItem = async (req, res, next) => {
     if (recordsCount > 0 || ordersCount > 0) {
       // Soft-delete / deactivate to preserve historical data integrity
       foodItem.isAvailable = false;
+      if (typeof foodItem.availablePortions === 'number') {
+        foodItem.availablePortions = 0;
+      }
       await foodItem.save();
 
       const refDetails = [];
@@ -197,7 +382,7 @@ const deleteFoodItem = async (req, res, next) => {
         success: true,
         deactivated: true,
         message: `Food item has historical references (${refDetails.join(', ')}). It has been deactivated from active menu instead of deleting to preserve historical records.`,
-        data: foodItem
+        data: formatFoodItem(foodItem)
       });
     }
 

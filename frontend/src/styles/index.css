@@ -514,6 +514,8 @@ button, input, select, textarea {
   border-bottom: 1px solid var(--border-subtle);
   margin-bottom: 1.5rem;
   overflow-x: auto;
+  scrollbar-width: thin;
+  -webkit-overflow-scrolling: touch;
 }
 
 .tab-btn {
@@ -526,6 +528,7 @@ button, input, select, textarea {
   border-bottom: 2px solid transparent;
   transition: all var(--transition-fast);
   white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .tab-btn:hover {
