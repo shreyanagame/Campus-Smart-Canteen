@@ -218,6 +218,11 @@ export const orderService = {
       method: 'POST',
       body: JSON.stringify(orderData)
     }),
+  createWalkin: (orderData) =>
+    apiRequest(`${API_ENDPOINTS.ORDERS}/walkin`, {
+      method: 'POST',
+      body: JSON.stringify(orderData)
+    }),
   getAll: (params = {}) => {
     const query = new URLSearchParams(params).toString();
     const url = query ? `${API_ENDPOINTS.ORDERS}?${query}` : API_ENDPOINTS.ORDERS;
@@ -225,10 +230,12 @@ export const orderService = {
   },
   getMyOrders: () => apiRequest(API_ENDPOINTS.MY_ORDERS, { method: 'GET' }),
   getOrderById: (id) => apiRequest(`${API_ENDPOINTS.ORDERS}/${id}`, { method: 'GET' }),
-  updateStatus: (id, status) =>
+  updateStatus: (id, status, paymentStatus) =>
     apiRequest(`${API_ENDPOINTS.ORDERS}/${id}/status`, {
       method: 'PUT',
-      body: JSON.stringify({ status })
+      body: JSON.stringify(
+        paymentStatus ? { status, paymentStatus } : { status }
+      )
     }),
   cancel: (id) =>
     apiRequest(`${API_ENDPOINTS.ORDERS}/${id}/cancel`, {

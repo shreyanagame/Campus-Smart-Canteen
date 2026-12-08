@@ -10,7 +10,8 @@ const Navbar = () => {
   const isCreamTheme =
     location.pathname === '/login' ||
     location.pathname === '/register' ||
-    location.pathname === '/student';
+    location.pathname === '/student' ||
+    location.pathname === '/staff';
 
   const handleLogout = () => {
     logout();

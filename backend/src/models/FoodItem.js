@@ -55,6 +55,14 @@ const foodItemSchema = new mongoose.Schema(
       trim: true,
       default: 'plate'
     },
+    availableFor: {
+      type: String,
+      enum: {
+        values: ['all', 'student', 'faculty'],
+        message: '{VALUE} is not a valid target audience'
+      },
+      default: 'all'
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User'

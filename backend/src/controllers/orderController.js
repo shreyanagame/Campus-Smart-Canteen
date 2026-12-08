@@ -351,23 +351,190 @@ const getActivePreordersSummary = async (req, res, next) => {
   }
 };
 
-// @desc    Get all pre-orders placed by Students and Faculty (Staff/Admin Order Management)
+// @desc    Record a counter walk-in order (Staff/Admin Order Management)
+// @route   POST /api/orders/walkin
+// @access  Private (Staff, Admin)
+const createWalkinOrder = async (req, res, next) => {
+  try {
+    const {
+      foodItemId,
+      quantity = 1,
+      customerName = 'Walk-in Customer',
+      paymentStatus = 'paid',
+      status = 'completed',
+      notes = ''
+    } = req.body;
+
+    const foodItem = await FoodItem.findById(foodItemId);
+    if (!foodItem) {
+      return res.status(404).json({
+        success: false,
+        message: 'Food item not found'
+      });
+    }
+
+    const orderQty = parseInt(quantity, 10);
+    if (Number.isNaN(orderQty) || orderQty < 1) {
+      return res.status(400).json({
+        success: false,
+        message: 'Order quantity must be at least 1'
+      });
+    }
+
+    const hasTrackedPortions = typeof foodItem.availablePortions === 'number';
+    if (!foodItem.isAvailable || (hasTrackedPortions && foodItem.availablePortions <= 0)) {
+      return res.status(400).json({
+        success: false,
+        message: `"${foodItem.name}" is currently Sold Out or unavailable`
+      });
+    }
+
+    let decrementedStock = false;
+    if (hasTrackedPortions) {
+      if (orderQty > foodItem.availablePortions) {
+        return res.status(400).json({
+          success: false,
+          message: `Only ${foodItem.availablePortions} portion(s) available for "${foodItem.name}".`
+        });
+      }
+
+      const updatedFoodItem = await FoodItem.findOneAndUpdate(
+        {
+          _id: foodItem._id,
+          isAvailable: true,
+          availablePortions: { $gte: orderQty }
+        },
+        [
+          {
+            $set: {
+              availablePortions: { $subtract: ['$availablePortions', orderQty] },
+              isAvailable: {
+                $gt: [{ $subtract: ['$availablePortions', orderQty] }, 0]
+              }
+            }
+          }
+        ],
+        { new: true }
+      );
+
+      if (!updatedFoodItem) {
+        const latest = await FoodItem.findById(foodItem._id);
+        const remaining = latest && typeof latest.availablePortions === 'number' ? latest.availablePortions : 0;
+        return res.status(400).json({
+          success: false,
+          message:
+            remaining <= 0
+              ? `"${foodItem.name}" is currently Sold Out`
+              : `Insufficient portions available for "${foodItem.name}". Only ${remaining} portion(s) remaining.`
+        });
+      }
+      decrementedStock = true;
+    }
+
+    const istParts = getISTDateTimeParts(new Date());
+    const targetDate = new Date(`${istParts.dateStr}T00:00:00.000Z`);
+    targetDate.setUTCHours(0, 0, 0, 0);
+
+    const totalAmount = Math.round(foodItem.price * orderQty * 100) / 100;
+
+    let couponCode = generateCouponCode();
+    let collisionCheck = await Order.findOne({ couponCode });
+    while (collisionCheck) {
+      couponCode = generateCouponCode();
+      collisionCheck = await Order.findOne({ couponCode });
+    }
+
+    let order;
+    try {
+      order = await Order.create({
+        user: req.user._id,
+        foodItem: foodItem._id,
+        quantity: orderQty,
+        unitPrice: foodItem.price,
+        totalAmount,
+        couponCode,
+        pickupDate: targetDate,
+        pickupWindow: 'Counter Walk-In',
+        status,
+        orderType: 'walkin',
+        paymentStatus,
+        customerName: (customerName || 'Walk-in Customer').trim() || 'Walk-in Customer',
+        stockDeducted: decrementedStock,
+        notes: notes || ''
+      });
+    } catch (createErr) {
+      if (decrementedStock) {
+        await FoodItem.findByIdAndUpdate(foodItem._id, {
+          $inc: { availablePortions: orderQty },
+          $set: { isAvailable: true }
+        });
+      }
+      throw createErr;
+    }
+
+    const populatedOrder = await Order.findById(order._id)
+      .populate('foodItem', 'name category servingPeriod price portionUnit description image availablePortions isAvailable')
+      .populate('user', 'name email role department');
+
+    return res.status(201).json({
+      success: true,
+      message: 'Walk-in order recorded successfully',
+      order: attachPickupWindow(populatedOrder)
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Get all pre-orders and walk-in orders (Staff/Admin Order Management)
 // @route   GET /api/orders
 // @access  Private (Staff, Admin)
 const getAllOrders = async (req, res, next) => {
   try {
-    const { status } = req.query;
+    const { status, orderType, date } = req.query;
     const campusUserIds = await User.find({
       role: { $in: ['student', 'faculty'] }
     }).distinct('_id');
 
-    const filter = {
-      user: { $in: campusUserIds }
-    };
+    const andConditions = [
+      {
+        $or: [
+          { user: { $in: campusUserIds } },
+          { orderType: 'walkin' }
+        ]
+      }
+    ];
 
     if (status && status !== 'all') {
-      filter.status = status;
+      andConditions.push({ status });
     }
+
+    if (orderType && orderType !== 'all') {
+      if (orderType === 'prebook') {
+        andConditions.push({
+          $or: [{ orderType: 'prebook' }, { orderType: { $exists: false } }]
+        });
+      } else {
+        andConditions.push({ orderType });
+      }
+    }
+
+    if (date) {
+      const start = new Date(date);
+      if (!Number.isNaN(start.getTime())) {
+        start.setUTCHours(0, 0, 0, 0);
+        const end = new Date(start);
+        end.setUTCHours(23, 59, 59, 999);
+        andConditions.push({
+          $or: [
+            { createdAt: { $gte: start, $lte: end } },
+            { pickupDate: start }
+          ]
+        });
+      }
+    }
+
+    const filter = andConditions.length === 1 ? andConditions[0] : { $and: andConditions };
 
     const orders = await Order.find(filter)
       .populate('foodItem', 'name category price portionUnit servingPeriod')
@@ -384,12 +551,12 @@ const getAllOrders = async (req, res, next) => {
   }
 };
 
-// @desc    Update pre-order status (Pending -> Confirmed -> Completed)
+// @desc    Update order status & optional payment status
 // @route   PUT /api/orders/:id/status
 // @access  Private (Staff, Admin)
 const updateOrderStatus = async (req, res, next) => {
   try {
-    const { status } = req.body;
+    const { status, paymentStatus } = req.body;
     const order = await Order.findById(req.params.id);
 
     if (!order) {
@@ -414,34 +581,41 @@ const updateOrderStatus = async (req, res, next) => {
     }
 
     if (status === order.status) {
+      if (paymentStatus && ['pending', 'paid', 'refunded'].includes(paymentStatus) && paymentStatus !== order.paymentStatus) {
+        order.paymentStatus = paymentStatus;
+        await order.save();
+      }
       const sameOrder = await Order.findById(order._id)
         .populate('foodItem', 'name category price portionUnit servingPeriod')
         .populate('user', 'name email role department');
 
       return res.status(200).json({
         success: true,
-        message: `Order status is already ${order.status}`,
+        message: `Order updated successfully`,
         order: attachPickupWindow(sameOrder)
       });
     }
 
     const allowedTransitions = {
-      pending: ['confirmed', 'completed'],
-      confirmed: ['completed']
+      pending: ['confirmed', 'preparing', 'ready', 'completed', 'cancelled'],
+      confirmed: ['preparing', 'ready', 'completed', 'cancelled'],
+      preparing: ['ready', 'completed', 'cancelled'],
+      ready: ['completed', 'cancelled']
     };
 
     const validNext = allowedTransitions[order.status] || [];
     if (!validNext.includes(status)) {
       return res.status(400).json({
         success: false,
-        message: `Invalid status transition from "${order.status}" to "${status}". Permitted workflow: Pending → Confirmed → Completed.`
+        message: `Invalid status transition from "${order.status}" to "${status}".`
       });
     }
 
     let deductedOnConfirm = false;
+    let restoredOnCancel = false;
 
-    // Deduct stock ONLY when an un-deducted pending order transitions to confirmed/completed
-    if (order.status === 'pending' && ['confirmed', 'completed'].includes(status) && !order.stockDeducted) {
+    // Deduct stock ONLY when an un-deducted pending order transitions to an active/completed status
+    if (order.status === 'pending' && ['confirmed', 'preparing', 'ready', 'completed'].includes(status) && !order.stockDeducted) {
       const foodItem = await FoodItem.findById(order.foodItem);
       if (foodItem && typeof foodItem.availablePortions === 'number') {
         const updatedFoodItem = await FoodItem.findOneAndUpdate(
@@ -478,9 +652,27 @@ const updateOrderStatus = async (req, res, next) => {
       }
     }
 
+    // Restore stock if staff cancels an order whose stock was already deducted
+    if (status === 'cancelled' && order.stockDeducted) {
+      await FoodItem.findOneAndUpdate(
+        { _id: order.foodItem, availablePortions: { $type: 'number' } },
+        {
+          $inc: { availablePortions: order.quantity },
+          $set: { isAvailable: true }
+        }
+      );
+      order.stockDeducted = false;
+      restoredOnCancel = true;
+    }
+
     order.status = status;
     if (deductedOnConfirm) {
       order.stockDeducted = true;
+    }
+    if (paymentStatus && ['pending', 'paid', 'refunded'].includes(paymentStatus)) {
+      order.paymentStatus = paymentStatus;
+    } else if (status === 'cancelled' && order.paymentStatus === 'paid') {
+      order.paymentStatus = 'refunded';
     }
 
     try {
@@ -491,6 +683,12 @@ const updateOrderStatus = async (req, res, next) => {
           $inc: { availablePortions: order.quantity },
           $set: { isAvailable: true }
         });
+      }
+      if (restoredOnCancel) {
+        await FoodItem.findOneAndUpdate(
+          { _id: order.foodItem, availablePortions: { $type: 'number', $gte: order.quantity } },
+          { $inc: { availablePortions: -order.quantity } }
+        );
       }
       throw saveErr;
     }
@@ -511,6 +709,7 @@ const updateOrderStatus = async (req, res, next) => {
 
 module.exports = {
   createOrder,
+  createWalkinOrder,
   getMyOrders,
   getAllOrders,
   getOrderById,

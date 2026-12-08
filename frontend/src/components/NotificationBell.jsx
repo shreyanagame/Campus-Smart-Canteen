@@ -15,7 +15,8 @@ import {
 
 const POLL_INTERVAL_MS = 30000;
 
-const NotificationBell = () => {
+const NotificationBell = ({ variant = 'dark' }) => {
+  const isCream = variant === 'cream';
   const [open, setOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -221,16 +222,26 @@ const NotificationBell = () => {
           display: 'inline-flex',
           alignItems: 'center',
           gap: '0.4rem',
-          borderColor: unreadCount > 0 ? 'rgba(16, 185, 129, 0.4)' : undefined
+          ...(isCream
+            ? {
+                background: '#ffffff',
+                color: '#2d1810',
+                border: `1.5px solid ${unreadCount > 0 ? '#f97316' : '#e7dacb'}`,
+                borderRadius: '11px',
+                boxShadow: '0 4px 12px -4px rgba(92, 51, 23, 0.1)'
+              }
+            : {
+                borderColor: unreadCount > 0 ? 'rgba(16, 185, 129, 0.4)' : undefined
+              })
         }}
       >
-        <Bell size={15} color={unreadCount > 0 ? '#34d399' : 'currentColor'} />
+        <Bell size={15} color={unreadCount > 0 ? (isCream ? '#ea580c' : '#34d399') : 'currentColor'} />
         <span>Alerts</span>
         {unreadCount > 0 && (
           <span
             id="notification-unread-badge"
             style={{
-              background: 'var(--color-accent-rose)',
+              background: isCream ? '#ea580c' : 'var(--color-accent-rose)',
               color: '#ffffff',
               fontSize: '0.7rem',
               fontWeight: 700,
@@ -252,16 +263,26 @@ const NotificationBell = () => {
       {open && (
         <div
           id="notification-dropdown"
-          className="notification-dropdown-panel"
+          className={`notification-dropdown-panel ${isCream ? 'notification-dropdown-panel--cream' : ''}`}
           role="dialog"
           aria-label="Notifications panel"
+          style={
+            isCream
+              ? {
+                  background: '#ffffff',
+                  border: '1px solid rgba(180, 120, 70, 0.2)',
+                  color: '#2d1810',
+                  boxShadow: '0 22px 48px -12px rgba(92, 51, 23, 0.22)'
+                }
+              : undefined
+          }
         >
           {/* Dropdown Header */}
           <div
             style={{
               padding: '0.85rem 1rem',
-              borderBottom: '1px solid var(--border-subtle)',
-              background: 'var(--bg-elevated)',
+              borderBottom: isCream ? '1px solid #f2e6d8' : '1px solid var(--border-subtle)',
+              background: isCream ? '#fcf8f2' : 'var(--bg-elevated)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
@@ -270,12 +291,25 @@ const NotificationBell = () => {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
-              <Bell size={16} color="var(--color-primary)" style={{ flexShrink: 0 }} />
-              <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)' }}>
+              <Bell size={16} color={isCream ? '#ea580c' : 'var(--color-primary)'} style={{ flexShrink: 0 }} />
+              <span style={{ fontWeight: 700, fontSize: '0.95rem', color: isCream ? '#2d1810' : 'var(--text-main)' }}>
                 Notifications
               </span>
               {unreadCount > 0 && (
-                <span className="badge badge-student" style={{ fontSize: '0.68rem', padding: '0.15rem 0.5rem' }}>
+                <span
+                  className="badge badge-student"
+                  style={
+                    isCream
+                      ? {
+                          fontSize: '0.68rem',
+                          padding: '0.15rem 0.5rem',
+                          background: '#fff7ed',
+                          color: '#c2410c',
+                          borderColor: '#fed7aa'
+                        }
+                      : { fontSize: '0.68rem', padding: '0.15rem 0.5rem' }
+                  }
+                >
                   {unreadCount} unread
                 </span>
               )}
@@ -361,8 +395,12 @@ const NotificationBell = () => {
                     key={n._id}
                     style={{
                       padding: '0.85rem 1rem',
-                      borderBottom: '1px solid var(--border-subtle)',
-                      background: n.isRead ? 'transparent' : 'rgba(16, 185, 129, 0.05)',
+                      borderBottom: isCream ? '1px solid #f4eadf' : '1px solid var(--border-subtle)',
+                      background: n.isRead
+                        ? 'transparent'
+                        : isCream
+                        ? '#fffaf2'
+                        : 'rgba(16, 185, 129, 0.05)',
                       display: 'flex',
                       gap: '0.75rem',
                       alignItems: 'flex-start',
@@ -408,7 +446,7 @@ const NotificationBell = () => {
                         style={{
                           fontWeight: n.isRead ? 500 : 700,
                           fontSize: '0.88rem',
-                          color: 'var(--text-main)',
+                          color: isCream ? '#2d1810' : 'var(--text-main)',
                           marginBottom: '0.25rem',
                           display: 'flex',
                           alignItems: 'center',
@@ -432,7 +470,7 @@ const NotificationBell = () => {
                       <p
                         style={{
                           fontSize: '0.8rem',
-                          color: 'var(--text-muted)',
+                          color: isCream ? '#5c3d2e' : 'var(--text-muted)',
                           lineHeight: 1.4,
                           marginBottom: '0.45rem',
                           wordBreak: 'break-word'

@@ -116,6 +116,10 @@ const validateFoodItem = [
   body('portionUnit')
     .optional()
     .trim(),
+  body('availableFor')
+    .optional()
+    .isIn(['all', 'student', 'faculty'])
+    .withMessage('availableFor must be one of: all, student, faculty'),
   handleValidationErrors
 ];
 
@@ -320,8 +324,12 @@ const validateNotificationId = [
 const validateOrdersQuery = [
   query('status')
     .optional()
-    .isIn(['all', 'pending', 'confirmed', 'completed', 'cancelled'])
-    .withMessage('Status filter must be one of: all, pending, confirmed, completed, cancelled'),
+    .isIn(['all', 'pending', 'confirmed', 'preparing', 'ready', 'completed', 'cancelled'])
+    .withMessage('Status filter must be one of: all, pending, confirmed, preparing, ready, completed, cancelled'),
+  query('orderType')
+    .optional()
+    .isIn(['all', 'prebook', 'walkin'])
+    .withMessage('Order type filter must be one of: all, prebook, walkin'),
   handleValidationErrors
 ];
 
@@ -332,8 +340,43 @@ const validateUpdateOrderStatus = [
   body('status')
     .notEmpty()
     .withMessage('Order status is required')
-    .isIn(['pending', 'confirmed', 'completed', 'cancelled'])
-    .withMessage('Status must be one of: pending, confirmed, completed, cancelled'),
+    .isIn(['pending', 'confirmed', 'preparing', 'ready', 'completed', 'cancelled'])
+    .withMessage('Status must be one of: pending, confirmed, preparing, ready, completed, cancelled'),
+  body('paymentStatus')
+    .optional()
+    .isIn(['pending', 'paid', 'refunded'])
+    .withMessage('Payment status must be one of: pending, paid, refunded'),
+  handleValidationErrors
+];
+
+const validateWalkinOrder = [
+  body('foodItemId')
+    .notEmpty()
+    .withMessage('Food item ID is required')
+    .isMongoId()
+    .withMessage('Invalid food item ID format'),
+  body('quantity')
+    .optional()
+    .isInt({ min: 1, max: 50 })
+    .withMessage('Quantity must be an integer between 1 and 50'),
+  body('customerName')
+    .optional()
+    .trim()
+    .isLength({ max: 100 })
+    .withMessage('Customer name cannot exceed 100 characters'),
+  body('paymentStatus')
+    .optional()
+    .isIn(['pending', 'paid'])
+    .withMessage('Payment status must be pending or paid'),
+  body('status')
+    .optional()
+    .isIn(['pending', 'confirmed', 'preparing', 'ready', 'completed'])
+    .withMessage('Status must be one of: pending, confirmed, preparing, ready, completed'),
+  body('notes')
+    .optional()
+    .trim()
+    .isLength({ max: 200 })
+    .withMessage('Notes cannot exceed 200 characters'),
   handleValidationErrors
 ];
 
@@ -348,5 +391,6 @@ module.exports = {
   validateNotificationId,
   validateOrdersQuery,
   validateUpdateOrderStatus,
+  validateWalkinOrder,
   handleValidationErrors
 };

@@ -48,10 +48,31 @@ const orderSchema = new mongoose.Schema(
     status: {
       type: String,
       enum: {
-        values: ['pending', 'confirmed', 'completed', 'cancelled'],
+        values: ['pending', 'confirmed', 'preparing', 'ready', 'completed', 'cancelled'],
         message: '{VALUE} is not a valid order status'
       },
       default: 'confirmed'
+    },
+    orderType: {
+      type: String,
+      enum: {
+        values: ['prebook', 'walkin'],
+        message: '{VALUE} is not a valid order type'
+      },
+      default: 'prebook'
+    },
+    paymentStatus: {
+      type: String,
+      enum: {
+        values: ['pending', 'paid', 'refunded'],
+        message: '{VALUE} is not a valid payment status'
+      },
+      default: 'pending'
+    },
+    customerName: {
+      type: String,
+      trim: true,
+      default: ''
     },
     stockDeducted: {
       type: Boolean,

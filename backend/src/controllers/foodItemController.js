@@ -92,6 +92,20 @@ const getAllFoodItems = async (req, res, next) => {
       }
     }
 
+    if (req.user && (req.user.role === 'student' || req.user.role === 'faculty')) {
+      const audienceOr = [
+        { availableFor: 'all' },
+        { availableFor: req.user.role },
+        { availableFor: { $exists: false } }
+      ];
+      if (filter.$or) {
+        filter.$and = [{ $or: filter.$or }, { $or: audienceOr }];
+        delete filter.$or;
+      } else {
+        filter.$or = audienceOr;
+      }
+    }
+
     if (search) {
       filter.name = { $regex: search, $options: 'i' };
     }
@@ -153,6 +167,7 @@ const createFoodItem = async (req, res, next) => {
       portionUnit,
       servingPeriod,
       availablePortions,
+      availableFor,
       image
     } = req.body;
 
@@ -218,6 +233,7 @@ const createFoodItem = async (req, res, next) => {
       availablePortions: resolvedPortions,
       image: typeof image === 'string' ? image.trim() : '',
       portionUnit: portionUnit ? portionUnit.trim() : 'plate',
+      availableFor: ['all', 'student', 'faculty'].includes(availableFor) ? availableFor : 'all',
       createdBy: req.user._id
     });
 
@@ -245,6 +261,7 @@ const updateFoodItem = async (req, res, next) => {
       portionUnit,
       servingPeriod,
       availablePortions,
+      availableFor,
       image
     } = req.body;
 
@@ -310,6 +327,16 @@ const updateFoodItem = async (req, res, next) => {
 
     if (image !== undefined) {
       foodItem.image = typeof image === 'string' ? image.trim() : '';
+    }
+
+    if (availableFor !== undefined) {
+      if (!['all', 'student', 'faculty'].includes(availableFor)) {
+        return res.status(400).json({
+          success: false,
+          message: `Invalid availableFor audience "${availableFor}"`
+        });
+      }
+      foodItem.availableFor = availableFor;
     }
 
     if (availablePortions !== undefined) {

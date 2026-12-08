@@ -1,6 +1,7 @@
 const Forecast = require('../models/Forecast');
 const FoodItem = require('../models/FoodItem');
 const Order = require('../models/Order');
+const DailyRecord = require('../models/DailyRecord');
 const { generateAndSaveForecasts } = require('../services/forecastService');
 
 // @desc    Trigger next-month demand forecast generation
@@ -146,16 +147,82 @@ const getDailyRecommendations = async (req, res, next) => {
     const forecasts = await Forecast.find({ forecastDate: targetDate })
       .populate('foodItem', 'name category price portionUnit isAvailable');
 
+    const itemIds = forecasts.map((f) => f.foodItem?._id).filter(Boolean);
+
+    // Fetch latest real historical DailyRecord per item for Previous Sales & Previous Leftover
+    const latestRecordMap = new Map();
+    if (itemIds.length > 0) {
+      const recentRecords = await DailyRecord.find({ foodItem: { $in: itemIds } })
+        .sort({ date: -1, createdAt: -1 })
+        .lean();
+      recentRecords.forEach((rec) => {
+        const key = rec.foodItem.toString();
+        if (!latestRecordMap.has(key)) {
+          latestRecordMap.set(key, rec);
+        }
+      });
+    }
+
+    // Aggregate targetDate active pre-booked vs walk-in orders
+    const orderTypeAgg = itemIds.length > 0
+      ? await Order.aggregate([
+          {
+            $match: {
+              foodItem: { $in: itemIds },
+              pickupDate: targetDate,
+              status: { $ne: 'cancelled' }
+            }
+          },
+          {
+            $group: {
+              _id: {
+                foodItem: '$foodItem',
+                orderType: { $ifNull: ['$orderType', 'prebook'] }
+              },
+              totalQty: { $sum: '$quantity' }
+            }
+          }
+        ])
+      : [];
+
+    const orderBreakdownMap = new Map();
+    orderTypeAgg.forEach((row) => {
+      const fid = row._id.foodItem.toString();
+      if (!orderBreakdownMap.has(fid)) {
+        orderBreakdownMap.set(fid, { prebook: 0, walkin: 0 });
+      }
+      const entry = orderBreakdownMap.get(fid);
+      if (row._id.orderType === 'walkin') {
+        entry.walkin += row.totalQty || 0;
+      } else {
+        entry.prebook += row.totalQty || 0;
+      }
+    });
+
     let totalSuggestedPreparation = 0;
     let totalPredictedDemand = 0;
     let totalActivePreorders = 0;
 
     const recommendations = await Promise.all(
       forecasts.map(async (f) => {
+        const itemIdStr = f.foodItem?._id ? f.foodItem._id.toString() : null;
         // Query active pre-orders (excluding cancelled orders)
         const activePreorders = f.foodItem?._id
           ? await Order.getActivePreordersCount(f.foodItem._id, targetDate)
           : 0;
+        const breakdown = itemIdStr ? orderBreakdownMap.get(itemIdStr) || { prebook: 0, walkin: 0 } : { prebook: 0, walkin: 0 };
+        const latestRec = itemIdStr ? latestRecordMap.get(itemIdStr) : null;
+
+        const previousSales = latestRec
+          ? (latestRec.quantitySold !== undefined
+              ? latestRec.quantitySold
+              : Math.max(0, (latestRec.quantityPrepared || 0) - (latestRec.leftoverQuantity || 0)))
+          : null;
+        const previousLeftoverQuantity = latestRec
+          ? (latestRec.leftoverQuantity !== undefined
+              ? latestRec.leftoverQuantity
+              : Math.max(0, (latestRec.quantityPrepared || 0) - (previousSales || 0)))
+          : null;
 
         totalActivePreorders += activePreorders;
         totalPredictedDemand += f.predictedDemand;
@@ -176,6 +243,11 @@ const getDailyRecommendations = async (req, res, next) => {
           portionUnit: f.foodItem?.portionUnit || 'plate',
           price: f.foodItem?.price || 0,
           forecastDate: f.forecastDate.toISOString().split('T')[0],
+          previousSales,
+          previousLeftoverQuantity,
+          latestRecordDate: latestRec?.date ? new Date(latestRec.date).toISOString().split('T')[0] : null,
+          prebookedOrders: breakdown.prebook,
+          walkinOrders: breakdown.walkin,
           predictedDemand: f.predictedDemand,
           activePreorders,
           recommendedPreparation,
