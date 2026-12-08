@@ -31,12 +31,10 @@ import {
   ClipboardList,
   BarChart3,
   TrendingUp,
-  Menu,
   X,
   AlertCircle,
   CheckCircle2,
-  Image as ImageIcon,
-  UtensilsCrossed
+  Image as ImageIcon
 } from 'lucide-react';
 import FoodManagementSection from './sections/FoodManagementSection';
 import OrderManagementSection from './sections/OrderManagementSection';
@@ -92,7 +90,6 @@ const formatISODateOffset = (daysOffset = 0) => {
 const StaffDashboard = () => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState('menu'); // 'menu' | 'orders' | 'entry' | 'summary' | 'recommendations'
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   // ============================================================
   // 1. Food Item Management State
@@ -1115,7 +1112,6 @@ const StaffDashboard = () => {
 
   const handleSelectSection = (tabKey) => {
     setActiveTab(tabKey);
-    setMobileSidebarOpen(false);
   };
 
   const userInitial = (user?.name || 'S').trim().charAt(0).toUpperCase();
@@ -1123,61 +1119,6 @@ const StaffDashboard = () => {
   return (
     <div className="stf-page">
       <div className="stf-shell">
-        {/* Left Sidebar Navigation */}
-        <aside className={`stf-sidebar ${mobileSidebarOpen ? 'is-open' : ''}`} aria-label="Staff navigation sidebar">
-          <div className="stf-sidebar-brand">
-            <div className="stf-sidebar-logo">
-              <UtensilsCrossed size={20} />
-            </div>
-            <div>
-              <div className="stf-sidebar-brand-name">Smart Canteen</div>
-              <div className="stf-sidebar-brand-sub">Staff Operations</div>
-            </div>
-          </div>
-
-          <div className="stf-sidebar-profile">
-            <div className="stf-avatar">{userInitial}</div>
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 800, fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {user?.name || 'Canteen Staff'}
-              </div>
-              <div style={{ fontSize: '0.73rem', color: 'var(--stf-text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {user?.email}
-              </div>
-            </div>
-          </div>
-
-          <nav className="stf-nav-list" aria-label="Staff dashboard sections">
-            {NAV_SECTIONS.map(({ key, label, icon: Icon }) => {
-              const count =
-                key === 'menu'
-                  ? foodItems.length
-                  : key === 'orders'
-                  ? staffOrders.length
-                  : null;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  className={`stf-nav-btn ${activeTab === key ? 'is-active' : ''}`}
-                  onClick={() => handleSelectSection(key)}
-                >
-                  <span className="stf-nav-btn-left">
-                    <Icon size={17} />
-                    <span>{label}</span>
-                  </span>
-                  {count !== null && <span className="stf-nav-count">{count}</span>}
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="stf-sidebar-note">
-            <strong>Kitchen Rule:</strong> Low-stock alerts trigger at &le; {lowStockThreshold}{' '}
-            remaining portion(s).
-          </div>
-        </aside>
-
         {/* Main Column */}
         <div className="stf-main">
           {/* Top Navigation Bar & Welcome Header */}
@@ -1199,15 +1140,6 @@ const StaffDashboard = () => {
               </div>
 
               <div className="stf-topbar-right">
-                <button
-                  type="button"
-                  className="stf-btn stf-btn-secondary stf-btn-sm stf-mobile-sidebar-toggle"
-                  onClick={() => setMobileSidebarOpen((v) => !v)}
-                >
-                  {mobileSidebarOpen ? <X size={15} /> : <Menu size={15} />}
-                  <span>Menu</span>
-                </button>
-
                 <div className="stf-profile-chip">
                   <div className="stf-avatar" style={{ width: '32px', height: '32px', fontSize: '0.82rem' }}>
                     {userInitial}
