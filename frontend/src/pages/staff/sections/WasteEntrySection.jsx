@@ -54,24 +54,39 @@ const WasteEntrySection = ({
 }) => {
   const [entryMode, setEntryMode] = useState('manual'); // 'manual' | 'csv'
 
-  const prepNum = quantityPrepared === '' ? NaN : parseInt(quantityPrepared, 10);
-  const soldNum = quantitySold === '' ? NaN : parseInt(quantitySold, 10);
-  const wastedNum = discardedQuantity === '' ? 0 : parseInt(discardedQuantity, 10);
+  const isWholeNumberInput = (val) => /^\d+$/.test(String(val ?? '').trim());
+  const formatServiceDateDDMMYYYY = (dateStr) => {
+    if (!dateStr || typeof dateStr !== 'string') return '—';
+    const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) return `${match[3]}/${match[2]}/${match[1]}`;
+    return dateStr;
+  };
 
-  const hasValidInputs = !Number.isNaN(prepNum) && !Number.isNaN(soldNum);
-  const isNegativePrep = !Number.isNaN(prepNum) && prepNum < 0;
-  const isNegativeSold = !Number.isNaN(soldNum) && soldNum < 0;
-  const isNegativeWasted = !Number.isNaN(wastedNum) && wastedNum < 0;
-  const isSoldExceeding =
-    hasValidInputs && !isNegativePrep && !isNegativeSold && soldNum > prepNum;
+  const prepIsWhole = quantityPrepared !== '' && isWholeNumberInput(quantityPrepared);
+  const soldIsWhole = quantitySold !== '' && isWholeNumberInput(quantitySold);
+  const wastedIsWhole = discardedQuantity === '' || isWholeNumberInput(discardedQuantity);
+
+  const prepNum = prepIsWhole ? parseInt(quantityPrepared, 10) : NaN;
+  const soldNum = soldIsWhole ? parseInt(quantitySold, 10) : NaN;
+  const wastedNum =
+    discardedQuantity === '' ? 0 : wastedIsWhole ? parseInt(discardedQuantity, 10) : NaN;
+
+  const hasValidInputs = prepIsWhole && soldIsWhole && prepNum > 0 && soldNum >= 0;
+  const isNegativePrep = quantityPrepared !== '' && (!prepIsWhole || prepNum <= 0);
+  const isNegativeSold = quantitySold !== '' && (!soldIsWhole || soldNum < 0);
+  const isNegativeWasted = discardedQuantity !== '' && (!wastedIsWhole || wastedNum < 0);
+  const isSoldExceeding = hasValidInputs && soldNum > prepNum;
 
   const autoLeftover =
-    hasValidInputs && !isNegativePrep && !isNegativeSold && !isSoldExceeding
+    hasValidInputs && !isSoldExceeding
       ? Math.max(0, prepNum - soldNum)
       : 0;
 
   const isWastedExceeding =
     hasValidInputs && !isNegativeWasted && !isSoldExceeding && wastedNum > autoLeftover;
+
+  const hasValidationError =
+    isNegativePrep || isNegativeSold || isNegativeWasted || isSoldExceeding || isWastedExceeding;
 
   const retainedNum =
     hasValidInputs && !isSoldExceeding && !isWastedExceeding && !isNegativeWasted
@@ -271,9 +286,14 @@ const WasteEntrySection = ({
             <form onSubmit={handleRecordSubmit}>
               <div className="stf-grid-3">
                 <div className="stf-form-group">
-                  <label className="stf-label" htmlFor="waste-date">
-                    Date *
-                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                    <label className="stf-label" htmlFor="waste-date">
+                      Date *
+                    </label>
+                    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--stf-orange-dark)' }}>
+                      {formatServiceDateDDMMYYYY(recordDate)}
+                    </span>
+                  </div>
                   <input
                     id="waste-date"
                     type="date"
@@ -366,7 +386,8 @@ const WasteEntrySection = ({
                   <input
                     id="waste-prepared"
                     type="number"
-                    min="0"
+                    min="1"
+                    step="1"
                     className="stf-input"
                     placeholder="e.g. 100"
                     value={quantityPrepared}
@@ -440,6 +461,10 @@ const WasteEntrySection = ({
                     onChange={(e) => setDisposalReason(e.target.value)}
                   >
                     <option value="">None / Not Discarded</option>
+                    <option value="Overcooked">Overcooked</option>
+                    <option value="Spoiled">Spoiled</option>
+                    <option value="Expired">Expired</option>
+                    <option value="Unsold">Unsold</option>
                     <option value="Over-prepared Batch">Over-prepared Batch</option>
                     <option value="End of Day Spoilage">End of Day Spoilage</option>
                     <option value="Cooking / Temperature Issue">Cooking / Temperature Issue</option>
@@ -465,7 +490,7 @@ const WasteEntrySection = ({
               </div>
 
               {/* Live Calculation Box */}
-              {hasValidInputs && (
+              {(hasValidInputs || hasValidationError) && (
                 <div
                   style={{
                     background: 'var(--stf-surface-cream)',
@@ -475,32 +500,44 @@ const WasteEntrySection = ({
                     marginBottom: '1rem'
                   }}
                 >
-                  <div className="stf-grid-3" style={{ marginBottom: '0.6rem' }}>
-                    <div>
-                      <div style={{ fontSize: '0.73rem', color: 'var(--stf-text-muted)' }}>Leftover</div>
-                      <div style={{ fontWeight: 800 }}>{autoLeftover}</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.73rem', color: 'var(--stf-text-muted)' }}>Retained / Reused</div>
-                      <div style={{ fontWeight: 800, color: 'var(--stf-success)' }}>{retainedNum}</div>
-                    </div>
-                    <div>
-                      <div style={{ fontSize: '0.73rem', color: 'var(--stf-text-muted)' }}>Food Waste %</div>
-                      <div
-                        style={{
-                          fontWeight: 800,
-                          color: parseFloat(wastePct) >= 20 ? 'var(--stf-error)' : 'var(--stf-text-strong)'
-                        }}
-                      >
-                        {Math.max(0, wastedNum)} ({wastePct}%)
+                  {hasValidInputs && (
+                    <div className="stf-grid-3" style={{ marginBottom: '0.6rem' }}>
+                      <div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--stf-text-muted)' }}>Leftover</div>
+                        <div style={{ fontWeight: 800 }}>{autoLeftover}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--stf-text-muted)' }}>Retained / Reused</div>
+                        <div style={{ fontWeight: 800, color: 'var(--stf-success)' }}>{retainedNum}</div>
+                      </div>
+                      <div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--stf-text-muted)' }}>Food Waste %</div>
+                        <div
+                          style={{
+                            fontWeight: 800,
+                            color: parseFloat(wastePct) >= 20 ? 'var(--stf-error)' : 'var(--stf-text-strong)'
+                          }}
+                        >
+                          {Math.max(0, wastedNum || 0)} ({wastePct}%)
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
 
-                  {isNegativePrep || isNegativeSold || isNegativeWasted ? (
+                  {isNegativePrep ? (
                     <div className="stf-alert stf-alert--error" style={{ marginBottom: 0 }}>
                       <AlertCircle size={16} />
-                      <span>Quantities cannot be negative.</span>
+                      <span>Prepared quantity must be a positive whole number (at least 1).</span>
+                    </div>
+                  ) : isNegativeSold ? (
+                    <div className="stf-alert stf-alert--error" style={{ marginBottom: 0 }}>
+                      <AlertCircle size={16} />
+                      <span>Sold quantity must be a non-negative whole number.</span>
+                    </div>
+                  ) : isNegativeWasted ? (
+                    <div className="stf-alert stf-alert--error" style={{ marginBottom: 0 }}>
+                      <AlertCircle size={16} />
+                      <span>Wasted quantity must be a non-negative whole number.</span>
                     </div>
                   ) : isSoldExceeding ? (
                     <div className="stf-alert stf-alert--error" style={{ marginBottom: 0 }}>
@@ -552,7 +589,7 @@ const WasteEntrySection = ({
                 type="submit"
                 className="stf-btn stf-btn-primary"
                 style={{ width: '100%' }}
-                disabled={submittingRecord}
+                disabled={submittingRecord || hasValidationError}
               >
                 {submittingRecord
                   ? 'Saving Waste Record...'
