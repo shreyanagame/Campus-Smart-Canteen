@@ -563,10 +563,10 @@
   color: #ffffff;
 }
 
-/* Main Workspace (Menu + Sticky Order Tray) */
+/* Main Workspace (Full-Width Menu) */
 .sd-workspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 360px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.6rem;
   align-items: start;
 }

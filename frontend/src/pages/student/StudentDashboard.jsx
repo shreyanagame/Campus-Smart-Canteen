@@ -22,10 +22,8 @@ import {
   ClipboardList,
   ShieldCheck,
   RefreshCw,
-  ShoppingBag,
   Plus,
   Minus,
-  Trash2,
   Copy,
   Check,
   X,
@@ -145,12 +143,6 @@ const StudentDashboard = () => {
   const [submittingOrder, setSubmittingOrder] = useState(false);
   const [cancellingOrderId, setCancellingOrderId] = useState(null);
   const [currentTime, setCurrentTime] = useState(() => new Date());
-
-  // Pre-Order Tray (Cart) State — submits through existing orderService.create API
-  const [cartItems, setCartItems] = useState([]);
-  const [cartSubmitting, setCartSubmitting] = useState(false);
-  const [cartError, setCartError] = useState('');
-  const [cartSuccess, setCartSuccess] = useState('');
   const [copiedCouponId, setCopiedCouponId] = useState(null);
 
   const isStaffView = user?.role === 'staff';
@@ -209,28 +201,6 @@ const StudentDashboard = () => {
     }, 10000);
     return () => clearInterval(timer);
   }, [isStaffView]);
-
-  // Keep cart items synchronized with latest live menu item data & portion limits
-  useEffect(() => {
-    if (foodItems.length === 0) return;
-    setCartItems((prev) =>
-      prev
-        .map((entry) => {
-          const latest = foodItems.find((f) => f._id === entry.item._id);
-          if (!latest) return null;
-          const availMeta = getFoodAvailabilityMeta(latest, lowStockThreshold);
-          if (!availMeta.isOrderable) return null;
-          const maxAllowed =
-            typeof latest.availablePortions === 'number' ? latest.availablePortions : 10;
-          return {
-            ...entry,
-            item: latest,
-            quantity: Math.min(entry.quantity, Math.max(1, maxAllowed))
-          };
-        })
-        .filter(Boolean)
-    );
-  }, [foodItems, lowStockThreshold]);
 
   const istClock = getISTTimeParts(currentTime);
 
@@ -368,126 +338,6 @@ const StudentDashboard = () => {
     }
   };
 
-  // Pre-Order Tray (Cart) Actions
-  const handleAddToCart = (item) => {
-    if (isStaffView) return;
-    const availMeta = getFoodAvailabilityMeta(item, lowStockThreshold);
-    if (!availMeta.isOrderable) return;
-
-    const scheduleStatus = getMealOrderingStatus(resolveOrderMealPeriod(item), new Date());
-    if (!scheduleStatus.allowed) {
-      setError(scheduleStatus.message);
-      return;
-    }
-
-    setCartError('');
-    setCartSuccess('');
-    const maxAllowed = typeof item.availablePortions === 'number' ? item.availablePortions : 10;
-
-    setCartItems((prev) => {
-      const existing = prev.find((entry) => entry.item._id === item._id);
-      if (existing) {
-        if (existing.quantity >= maxAllowed) {
-          setCartError(`Maximum available portions (${maxAllowed}) reached for "${item.name}".`);
-          return prev;
-        }
-        return prev.map((entry) =>
-          entry.item._id === item._id
-            ? { ...entry, item, quantity: entry.quantity + 1 }
-            : entry
-        );
-      }
-      return [...prev, { item, quantity: 1, notes: '' }];
-    });
-  };
-
-  const handleUpdateCartQty = (itemId, delta) => {
-    setCartError('');
-    setCartItems((prev) =>
-      prev.map((entry) => {
-        if (entry.item._id !== itemId) return entry;
-        const maxAllowed =
-          typeof entry.item.availablePortions === 'number' ? entry.item.availablePortions : 10;
-        const nextQty = Math.min(maxAllowed, Math.max(1, entry.quantity + delta));
-        return { ...entry, quantity: nextQty };
-      })
-    );
-  };
-
-  const handleUpdateCartNote = (itemId, notes) => {
-    setCartItems((prev) =>
-      prev.map((entry) => (entry.item._id === itemId ? { ...entry, notes } : entry))
-    );
-  };
-
-  const handleRemoveFromCart = (itemId) => {
-    setCartError('');
-    setCartItems((prev) => prev.filter((entry) => entry.item._id !== itemId));
-  };
-
-  const handleCheckoutCart = async () => {
-    if (cartItems.length === 0 || cartSubmitting) return;
-
-    setCartSubmitting(true);
-    setCartError('');
-    setCartSuccess('');
-    setError('');
-
-    const succeededIds = new Set();
-    const createdCoupons = [];
-    const failures = [];
-
-    for (const entry of cartItems) {
-      const scheduleStatus = getMealOrderingStatus(resolveOrderMealPeriod(entry.item), new Date());
-      if (!scheduleStatus.allowed) {
-        failures.push(`${entry.item.name}: ${scheduleStatus.message}`);
-        continue;
-      }
-
-      if (
-        typeof entry.item.availablePortions === 'number' &&
-        entry.quantity > entry.item.availablePortions
-      ) {
-        failures.push(
-          `${entry.item.name}: Only ${entry.item.availablePortions} portion(s) available.`
-        );
-        continue;
-      }
-
-      try {
-        const res = await orderService.create({
-          foodItemId: entry.item._id,
-          quantity: entry.quantity,
-          notes: entry.notes
-        });
-        if (res.success && res.order) {
-          succeededIds.add(entry.item._id);
-          createdCoupons.push(res.order.couponCode);
-        }
-      } catch (err) {
-        failures.push(`${entry.item.name}: ${err.message || 'Order failed'}`);
-      }
-    }
-
-    if (succeededIds.size > 0) {
-      setCartItems((prev) => prev.filter((entry) => !succeededIds.has(entry.item._id)));
-      setCartSuccess(
-        `${succeededIds.size} pre-order(s) confirmed! Coupon${
-          createdCoupons.length > 1 ? 's' : ''
-        }: ${createdCoupons.join(', ')}`
-      );
-      fetchOrders();
-      fetchMenu();
-    }
-
-    if (failures.length > 0) {
-      setCartError(failures.join(' • '));
-      setCurrentTime(new Date());
-    }
-
-    setCartSubmitting(false);
-  };
-
   // Cancel an existing pre-order
   const handleCancelOrder = async (orderId) => {
     if (
@@ -547,12 +397,6 @@ const StudentDashboard = () => {
         return <span className="sd-badge sd-badge--gold">Confirmed</span>;
     }
   };
-
-  const cartTotalQty = cartItems.reduce((sum, entry) => sum + entry.quantity, 0);
-  const cartTotalAmount = cartItems.reduce(
-    (sum, entry) => sum + entry.item.price * entry.quantity,
-    0
-  );
 
   return (
     <div className="sd-page">
@@ -639,6 +483,10 @@ const StudentDashboard = () => {
                       <span className="sd-mini-stat-label">Active Pre-Orders</span>
                     </div>
                   </div>
+                  <a href="#my-orders" className="sd-btn sd-btn-soft sd-btn-sm">
+                    <Receipt size={14} />
+                    <span>View Orders</span>
+                  </a>
                 </div>
               </div>
             </section>
@@ -752,8 +600,8 @@ const StudentDashboard = () => {
           </div>
         )}
 
-        {/* Main Workspace: Menu + Sticky Pre-Order Tray */}
-        <div className={`sd-workspace ${isStaffView ? 'sd-workspace--full' : ''}`}>
+        {/* Main Workspace: Full-Width Menu */}
+        <div className="sd-workspace sd-workspace--full">
           <div className="sd-menu-column">
             {loading ? (
               <div className="sd-state-card">
@@ -867,7 +715,6 @@ const StudentDashboard = () => {
                         const orderMealPeriod = resolveOrderMealPeriod(item);
                         const scheduleStatus = getMealOrderingStatus(orderMealPeriod, currentTime);
                         const canOrder = availMeta.isOrderable && scheduleStatus.allowed;
-                        const inCartEntry = cartItems.find((c) => c.item._id === item._id);
 
                         return (
                           <article
@@ -941,20 +788,6 @@ const StudentDashboard = () => {
                                       ? 'Pre-Book Portion'
                                       : 'Ordering Closed'}
                                   </button>
-
-                                  {canOrder && (
-                                    <button
-                                      type="button"
-                                      className="sd-btn sd-btn-soft sd-btn-sm"
-                                      onClick={() => handleAddToCart(item)}
-                                      title="Add to Pre-Order Tray"
-                                    >
-                                      <Plus size={14} />
-                                      <span>
-                                        {inCartEntry ? `Tray (${inCartEntry.quantity})` : 'Add'}
-                                      </span>
-                                    </button>
-                                  )}
                                 </div>
                               </div>
                             </div>
@@ -967,157 +800,6 @@ const StudentDashboard = () => {
               })
             )}
           </div>
-
-          {/* Right Sidebar: Pre-Order Tray (Cart) & Quick Orders Link (Student / Faculty / Admin) */}
-          {showPreOrdersSection && (
-            <aside className="sd-sidebar" aria-label="Pre-order tray and order summary">
-              <div className="sd-card">
-                <div className="sd-cart-header">
-                  <h2 className="sd-cart-title">
-                    <ShoppingBag size={19} />
-                    <span>Pre-Order Tray</span>
-                  </h2>
-                  {cartTotalQty > 0 && (
-                    <span className="sd-badge sd-badge--orange">
-                      {cartTotalQty} {cartTotalQty === 1 ? 'Item' : 'Items'}
-                    </span>
-                  )}
-                </div>
-
-                {cartSuccess && (
-                  <div className="sd-alert sd-alert--success">
-                    <CheckCircle2 size={17} />
-                    <span>{cartSuccess}</span>
-                  </div>
-                )}
-
-                {cartError && (
-                  <div className="sd-alert sd-alert--error">
-                    <AlertCircle size={17} />
-                    <span>{cartError}</span>
-                  </div>
-                )}
-
-                {cartItems.length === 0 ? (
-                  <div className="sd-cart-empty">
-                    <div className="sd-cart-empty-icon">
-                      <ShoppingBag size={20} />
-                    </div>
-                    <p>
-                      Your tray is empty. Click <strong>+ Add</strong> to build a multi-item order,
-                      or click <strong>Pre-Book Portion</strong> for instant single-dish booking.
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    <div className="sd-cart-list">
-                      {cartItems.map(({ item, quantity, notes }) => {
-                        const scheduleStatus = getMealOrderingStatus(
-                          resolveOrderMealPeriod(item),
-                          currentTime
-                        );
-                        const maxAllowed =
-                          typeof item.availablePortions === 'number' ? item.availablePortions : 10;
-
-                        return (
-                          <div key={item._id} className="sd-cart-item">
-                            <div className="sd-cart-item-top">
-                              <span className="sd-cart-item-name">{item.name}</span>
-                              <button
-                                type="button"
-                                className="sd-icon-btn"
-                                onClick={() => handleRemoveFromCart(item._id)}
-                                aria-label={`Remove ${item.name} from tray`}
-                                title="Remove item"
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-
-                            <div className="sd-cart-item-window">
-                              Pickup: <strong>{scheduleStatus.pickupWindow || '—'}</strong> •{' '}
-                              {scheduleStatus.allowed
-                                ? `Until ${scheduleStatus.deadlineLabel}`
-                                : 'Closed'}
-                            </div>
-
-                            <div className="sd-cart-item-controls">
-                              <div className="sd-stepper">
-                                <button
-                                  type="button"
-                                  className="sd-stepper-btn"
-                                  disabled={quantity <= 1}
-                                  onClick={() => handleUpdateCartQty(item._id, -1)}
-                                  aria-label="Decrease quantity"
-                                >
-                                  <Minus size={13} />
-                                </button>
-                                <span className="sd-stepper-val">{quantity}</span>
-                                <button
-                                  type="button"
-                                  className="sd-stepper-btn"
-                                  disabled={quantity >= maxAllowed}
-                                  onClick={() => handleUpdateCartQty(item._id, 1)}
-                                  aria-label="Increase quantity"
-                                >
-                                  <Plus size={13} />
-                                </button>
-                              </div>
-
-                              <span className="sd-cart-item-price">
-                                ₹{item.price * quantity}
-                              </span>
-                            </div>
-
-                            <input
-                              type="text"
-                              className="sd-cart-note-input"
-                              placeholder="Optional dietary note..."
-                              value={notes}
-                              onChange={(e) => handleUpdateCartNote(item._id, e.target.value)}
-                            />
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <div className="sd-cart-summary">
-                      <div className="sd-cart-total-row">
-                        <span className="sd-cart-total-label">
-                          Total ({cartTotalQty} {cartTotalQty === 1 ? 'portion' : 'portions'})
-                        </span>
-                        <span className="sd-cart-total-val">₹{cartTotalAmount}</span>
-                      </div>
-
-                      <button
-                        type="button"
-                        className="sd-btn sd-btn-primary"
-                        style={{ width: '100%' }}
-                        disabled={cartSubmitting}
-                        onClick={handleCheckoutCart}
-                      >
-                        {cartSubmitting ? 'Placing Pre-Orders...' : 'Confirm All Pre-Orders'}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Quick Anchor Card to Confirmed Pre-Orders */}
-              <div className="sd-quick-orders-card">
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '0.92rem' }}>My Pre-Orders</div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--sd-text-muted)' }}>
-                    {activeConfirmedCount} active • {orders.length} total
-                  </div>
-                </div>
-                <a href="#my-orders" className="sd-btn sd-btn-soft sd-btn-sm">
-                  <Receipt size={14} />
-                  <span>View Orders</span>
-                </a>
-              </div>
-            </aside>
-          )}
         </div>
 
         {/* Persistent Pre-Orders Section (Hidden for Staff; visible for Student/Faculty/Admin) */}
