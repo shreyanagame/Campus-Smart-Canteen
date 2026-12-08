@@ -7,6 +7,7 @@ const Navbar = () => {
   const { user, logout, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const isAdminPage = location.pathname === '/admin';
   const isCreamTheme =
     location.pathname === '/login' ||
     location.pathname === '/register' ||
@@ -48,7 +49,7 @@ const Navbar = () => {
   const isStaff = user?.role === 'staff' || isAdmin;
 
   return (
-    <nav className={`navbar ${isCreamTheme ? 'navbar--cream' : ''}`}>
+    <nav className={`navbar ${isAdminPage ? 'navbar--admin-warm' : isCreamTheme ? 'navbar--cream' : ''}`}>
       <div style={{ display: 'flex', alignItems: 'center', gap: '2rem' }}>
         <Link to="/" className="navbar-brand">
           <div className="brand-icon">
@@ -98,12 +99,12 @@ const Navbar = () => {
           <>
             <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', lineHeight: '1.2' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span className={isCreamTheme ? 'navbar--cream-user-name' : ''} style={{ fontWeight: 600, fontSize: '0.95rem' }}>{user.name}</span>
+                <span className={isAdminPage ? 'navbar--admin-warm-user-name' : isCreamTheme ? 'navbar--cream-user-name' : ''} style={{ fontWeight: 600, fontSize: '0.95rem' }}>{user.name}</span>
                 <span className={`badge ${getRoleBadgeClass(user.role)}`}>
                   {getRoleLabel(user.role)}
                 </span>
               </div>
-              <span className={isCreamTheme ? 'navbar--cream-user-email' : ''} style={{ fontSize: '0.75rem', color: isCreamTheme ? undefined : 'var(--text-dim)' }}>{user.email}</span>
+              <span className={isAdminPage ? 'navbar--admin-warm-user-email' : isCreamTheme ? 'navbar--cream-user-email' : ''} style={{ fontSize: '0.75rem', color: isAdminPage || isCreamTheme ? undefined : 'var(--text-dim)' }}>{user.email}</span>
             </div>
 
             <button

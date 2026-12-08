@@ -694,6 +694,114 @@
 }
 
 /* ============================================================
+   Admin Dashboard Top Navigation Bar (Scoped to /admin only)
+   ============================================================ */
+.navbar.navbar--admin-warm {
+  background: #FFF8EF;
+  backdrop-filter: none;
+  border-bottom: 1px solid #E9DED1;
+  box-shadow: none;
+}
+
+.navbar.navbar--admin-warm .navbar-brand {
+  color: #292929;
+}
+
+.navbar.navbar--admin-warm .brand-icon {
+  background: #E98A35;
+  color: #FFFFFF;
+  box-shadow: none;
+  border: 1px solid #D97724;
+}
+
+.navbar.navbar--admin-warm .nav-link {
+  color: #292929;
+  border-radius: 9px;
+  border: 1px solid transparent;
+}
+
+.navbar.navbar--admin-warm .nav-link svg {
+  color: #77716A;
+  transition: color 0.15s ease;
+}
+
+.navbar.navbar--admin-warm .nav-link:hover {
+  color: #292929;
+  background: #FCE8D5;
+  border-color: #F5CFA9;
+}
+
+.navbar.navbar--admin-warm .nav-link:hover svg {
+  color: #9A4D0D;
+}
+
+.navbar.navbar--admin-warm .nav-link.active {
+  background: #E98A35;
+  color: #FFFFFF;
+  border-color: #E98A35;
+  font-weight: 600;
+}
+
+.navbar.navbar--admin-warm .nav-link.active svg {
+  color: #FFFFFF;
+}
+
+.navbar--admin-warm-user-name {
+  color: #292929;
+}
+
+.navbar--admin-warm-user-email {
+  color: #77716A;
+}
+
+.navbar.navbar--admin-warm .badge-admin {
+  background: #FCE8D5;
+  color: #9A4D0D;
+  border: 1px solid #F5CFA9;
+}
+
+.navbar.navbar--admin-warm .badge-staff {
+  background: #FEFCE8;
+  color: #A16207;
+  border: 1px solid #FEF08A;
+}
+
+.navbar.navbar--admin-warm .badge-faculty {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+}
+
+.navbar.navbar--admin-warm .badge-student {
+  background: #ECFDF3;
+  color: #15803D;
+  border: 1px solid #BBF7D0;
+}
+
+.navbar.navbar--admin-warm .btn-secondary {
+  background: #FFFFFF;
+  color: #292929;
+  border: 1px solid #E9DED1;
+  border-radius: 9px;
+  box-shadow: none;
+}
+
+.navbar.navbar--admin-warm .btn-secondary svg {
+  color: #77716A;
+  transition: color 0.15s ease;
+}
+
+.navbar.navbar--admin-warm .btn-secondary:hover:not(:disabled) {
+  background: #FCE8D5;
+  border-color: #E98A35;
+  color: #9A4D0D;
+}
+
+.navbar.navbar--admin-warm .btn-secondary:hover:not(:disabled) svg {
+  color: #9A4D0D;
+}
+
+/* ============================================================
    Responsive Breakpoints (Laptop, Tablet, Mobile)
    ============================================================ */
 @media (max-width: 1120px) {
