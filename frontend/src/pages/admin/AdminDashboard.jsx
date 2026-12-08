@@ -26,8 +26,6 @@ import {
   ArrowDownRight,
   Plus,
   Trash2,
-  Clock,
-  CheckSquare,
   Calendar,
   X
 } from 'lucide-react';
@@ -44,6 +42,7 @@ import {
   Filler
 } from 'chart.js';
 import { Line, Bar } from 'react-chartjs-2';
+import '../../styles/AdminDashboard.css';
 
 ChartJS.register(
   CategoryScale,
@@ -59,7 +58,7 @@ ChartJS.register(
 
 const AdminDashboard = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('analytics'); // 'analytics' | 'users'
+  const [activeTab, setActiveTab] = useState('analytics'); // 'analytics' | 'accountability' | 'users'
 
   // Analytics State
   const [overview, setOverview] = useState(null);
@@ -369,7 +368,6 @@ const AdminDashboard = () => {
     }
 
     const discardedRate = parseFloat(summary.actualDiscardedWasteRate ?? summary.wastePercentage ?? 0);
-    const leftoverRate = parseFloat(summary.leftoverRate ?? summary.leftoverPercentage ?? 0);
     const draftCount = parseInt(summary.draftRecordsCount || 0, 10);
     const stockouts = summary.stockoutsCount || 0;
 
@@ -400,15 +398,6 @@ const AdminDashboard = () => {
       };
     }
 
-    // Rule 2: Low actual discarded waste and frequent stockouts
-    if (discardedRate < 5 && (stockouts > 0 || (summary.totalSold > 0 && summary.totalSold === summary.totalPrepared))) {
-      return {
-        type: 'info',
-        title: `Low Discarded Waste with High Demand (${discardedRate}% discarded)`,
-        text: 'Actual discarded food waste is negligible and menu items are selling out completely. Suggest cautiously increasing preparation quantities for peak serving periods.'
-      };
-    }
-
     // Default: Optimal balance
     return {
       type: 'success',
@@ -429,23 +418,23 @@ const AdminDashboard = () => {
       {
         label: 'Prepared (portions)',
         data: trends.map((t) => t.totalPrepared),
-        borderColor: '#94a3b8',
-        backgroundColor: 'rgba(148, 163, 184, 0.1)',
+        borderColor: '#E98A35',
+        backgroundColor: 'rgba(233, 138, 53, 0.1)',
         tension: 0.3
       },
       {
         label: 'Sold / Consumed (portions)',
         data: trends.map((t) => t.totalSold),
-        borderColor: '#10b981',
-        backgroundColor: 'rgba(16, 185, 129, 0.15)',
+        borderColor: '#15803D',
+        backgroundColor: 'rgba(21, 128, 61, 0.1)',
         tension: 0.3,
         fill: true
       },
       {
         label: 'Discarded (portions)',
         data: trends.map((t) => t.totalDiscarded || 0),
-        borderColor: '#ef4444',
-        backgroundColor: 'rgba(239, 68, 68, 0.15)',
+        borderColor: '#B91C1C',
+        backgroundColor: 'rgba(185, 28, 28, 0.08)',
         tension: 0.3
       }
     ]
@@ -460,12 +449,14 @@ const AdminDashboard = () => {
       {
         label: 'Quantity Sold',
         data: topItems.map((i) => i.totalSold),
-        backgroundColor: '#10b981'
+        backgroundColor: '#16A34A',
+        borderRadius: 6
       },
       {
         label: 'Quantity Discarded',
         data: topItems.map((i) => i.totalDiscarded || 0),
-        backgroundColor: '#ef4444'
+        backgroundColor: '#DC2626',
+        borderRadius: 6
       }
     ]
   };
@@ -475,24 +466,23 @@ const AdminDashboard = () => {
     maintainAspectRatio: false,
     plugins: {
       legend: {
-        labels: { color: '#94a3b8', font: { family: 'Inter', size: 12 } }
+        labels: { color: '#292929', font: { family: 'Inter', weight: '600', size: 12 } }
       }
     },
     scales: {
       x: {
-        grid: { color: 'rgba(148, 163, 184, 0.08)' },
-        ticks: { color: '#94a3b8' }
+        grid: { color: '#F1E7DB' },
+        ticks: { color: '#77716A' }
       },
       y: {
-        grid: { color: 'rgba(148, 163, 184, 0.08)' },
-        ticks: { color: '#94a3b8' }
+        beginAtZero: true,
+        grid: { color: '#F1E7DB' },
+        ticks: { color: '#77716A' }
       }
     }
   };
 
   // Processed Menu Items for Menu-Wise Food Quantity Table
-  // Uses actual discarded quantities entered by staff (never Prepared - Sold)
-  // Food Waste Percentage = (Actual Discarded / Quantity Prepared) * 100 (safe zero-division)
   const processedMenuItems = useMemo(() => {
     return itemWise.map((item) => {
       const prepared = Number(item.totalPrepared) || 0;
@@ -547,7 +537,6 @@ const AdminDashboard = () => {
     };
   }, [processedMenuItems]);
 
-  // Identify which individual menu items have the highest discarded quantity and waste percentage
   const maxDiscardedQty = useMemo(() => {
     if (processedMenuItems.length === 0) return 0;
     return Math.max(...processedMenuItems.map((i) => i.quantityDiscarded), 0);
@@ -657,620 +646,626 @@ const AdminDashboard = () => {
     document.body.removeChild(link);
   };
 
-  const hasDiscardedRecorded = (overview?.summary?.totalDiscarded || 0) > 0;
   const totalPreparedOverview = overview?.summary?.totalPrepared || 0;
   const discardedRate = parseFloat(overview?.summary?.actualDiscardedWasteRate ?? overview?.summary?.wastePercentage ?? 0);
-  const leftoverRate = parseFloat(overview?.summary?.leftoverRate ?? overview?.summary?.leftoverPercentage ?? 0);
   const isHighWaste = totalPreparedOverview > 0 && discardedRate >= wasteThreshold;
   const hasActiveFilters = Boolean(startDateFilter || endDateFilter || servingPeriodFilter !== 'All');
 
   return (
-    <div className="page-container">
-      {/* Header */}
-      <div style={{ marginBottom: '2rem', display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '0.25rem' }}>
-            <span className={`badge ${user?.role === 'admin' ? 'badge-admin' : 'badge-staff'}`}>
-              {user?.role === 'admin' ? 'Administrator Hub' : 'Staff Reduction Oversight'}
-            </span>
-            <span className="badge badge-demo">Campus Smart Canteen</span>
-          </div>
-          <h1 style={{ fontSize: '2rem' }}>Canteen Food Waste Analytics</h1>
-          <p style={{ color: 'var(--text-muted)' }}>
-            Monitor prepared, sold, and discarded food quantities, evaluate waste percentages against configurable thresholds, and manage user accounts.
-          </p>
-        </div>
-
-        {/* Quick Access to Canteen Menu & Staff Operations */}
-        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
-          <NotificationBell />
-          <Link
-            to="/student"
-            className="btn btn-secondary btn-sm"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-            title="View live food menu and pre-ordering"
-          >
-            <Utensils size={15} />
-            <span>Canteen Menu</span>
-          </Link>
-          <Link
-            to="/staff"
-            className="btn btn-secondary btn-sm"
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-            title="Open staff kitchen operations"
-          >
-            <ClipboardList size={15} />
-            <span>Staff Dashboard</span>
-          </Link>
-          <button
-            className="btn btn-secondary btn-sm"
-            onClick={handleExportCSV}
-            style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}
-          >
-            <Download size={15} />
-            <span>Export CSV</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="tabs">
-        <button
-          className={`tab-btn ${activeTab === 'analytics' ? 'active' : ''}`}
-          onClick={() => setActiveTab('analytics')}
-        >
-          <BarChart3 size={16} style={{ display: 'inline', marginRight: '6px' }} />
-          Food Waste Analytics
-        </button>
-        <button
-          className={`tab-btn ${activeTab === 'accountability' ? 'active' : ''}`}
-          onClick={() => setActiveTab('accountability')}
-        >
-          <Target size={16} style={{ display: 'inline', marginRight: '6px' }} />
-          Weekly Reduction & Accountability
-        </button>
-        {user?.role === 'admin' && (
-          <button
-            className={`tab-btn ${activeTab === 'users' ? 'active' : ''}`}
-            onClick={() => setActiveTab('users')}
-          >
-            <ShieldCheck size={16} style={{ display: 'inline', marginRight: '6px' }} />
-            User & Staff Management
-          </button>
-        )}
-      </div>
-
-      {/* TAB 1: Food Waste Analytics */}
-      {activeTab === 'analytics' && (
-        <div>
-          {/* Analytics Filters Bar (Date Range & Meal Period) */}
-          <div className="card" style={{ marginBottom: '1.25rem', padding: '1.15rem 1.35rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '0.98rem' }}>
-                <Calendar size={17} color="var(--color-primary)" />
-                <span>Analytics Filters</span>
-                {analyticsLoading && (
-                  <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-muted)' }}>Updating...</span>
-                )}
-              </div>
-
-              <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
-                {[
-                  { key: 'all', label: 'All Dates' },
-                  { key: '7d', label: 'Last 7 Days' },
-                  { key: '14d', label: 'Last 14 Days' },
-                  { key: '30d', label: 'Last 30 Days' }
-                ].map((p) => (
-                  <button
-                    key={p.key}
-                    type="button"
-                    className={`btn btn-sm ${filterPreset === p.key ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ fontSize: '0.78rem', padding: '0.28rem 0.65rem' }}
-                    onClick={() => applyDatePreset(p.key)}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-                {hasActiveFilters && (
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    style={{ fontSize: '0.76rem', padding: '0.28rem 0.6rem' }}
-                    onClick={resetAnalyticsFilters}
-                  >
-                    <X size={13} style={{ marginRight: '3px' }} />
-                    Reset
-                  </button>
-                )}
-              </div>
+    <div className="adm-page">
+      <div className="adm-container">
+        {/* Header */}
+        <header className="adm-header">
+          <div>
+            <div className="adm-header-badges">
+              <span className="adm-badge adm-badge--peach">
+                {user?.role === 'admin' ? 'Administrator Hub' : 'Staff Reduction Oversight'}
+              </span>
+              <span className="adm-badge adm-badge--neutral">Campus Smart Canteen</span>
             </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem', alignItems: 'end' }}>
-              <div>
-                <label className="form-label" htmlFor="analytics-start-date" style={{ fontSize: '0.78rem', marginBottom: '0.3rem' }}>
-                  From Date {startDateFilter ? `(${formatDateDDMMYYYY(startDateFilter)})` : ''}
-                </label>
-                <input
-                  id="analytics-start-date"
-                  type="date"
-                  className="form-input"
-                  value={startDateFilter}
-                  onChange={(e) => {
-                    setFilterPreset('custom');
-                    setStartDateFilter(e.target.value);
-                  }}
-                />
-              </div>
-
-              <div>
-                <label className="form-label" htmlFor="analytics-end-date" style={{ fontSize: '0.78rem', marginBottom: '0.3rem' }}>
-                  To Date {endDateFilter ? `(${formatDateDDMMYYYY(endDateFilter)})` : ''}
-                </label>
-                <input
-                  id="analytics-end-date"
-                  type="date"
-                  className="form-input"
-                  value={endDateFilter}
-                  onChange={(e) => {
-                    setFilterPreset('custom');
-                    setEndDateFilter(e.target.value);
-                  }}
-                />
-              </div>
-
-              <div>
-                <label className="form-label" htmlFor="analytics-meal-period" style={{ fontSize: '0.78rem', marginBottom: '0.3rem' }}>
-                  Meal Period
-                </label>
-                <select
-                  id="analytics-meal-period"
-                  className="form-select"
-                  value={servingPeriodFilter}
-                  onChange={(e) => setServingPeriodFilter(e.target.value)}
-                >
-                  <option value="All">All Meal Periods</option>
-                  <option value="Breakfast">Breakfast</option>
-                  <option value="Lunch">Lunch</option>
-                  <option value="Snacks">Snacks</option>
-                </select>
-              </div>
-            </div>
+            <h1 className="adm-title">Canteen Food Waste Analytics</h1>
+            <p className="adm-subtitle">
+              Monitor prepared, sold, and discarded food quantities, evaluate waste percentages against configurable thresholds, and manage user accounts.
+            </p>
           </div>
 
-          {/* Configurable Actual Discarded Waste Threshold Control */}
-          <div className="card" style={{ marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <div style={{ background: 'rgba(239, 68, 68, 0.15)', color: 'var(--color-accent-rose)', padding: '0.5rem', borderRadius: 'var(--radius-md)' }}>
-                <Sliders size={20} />
-              </div>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '1rem' }}>Configurable Actual Discarded Waste Threshold</div>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  Target threshold applied to <strong>Actual Discarded Food Waste Rate</strong> (Discarded ÷ Prepared × 100). Default: 20%. Note: Leftover rate is monitored separately.
+          <div className="adm-header-actions">
+            <NotificationBell variant="cream" />
+            <Link
+              to="/student"
+              className="adm-btn adm-btn-secondary adm-btn-sm"
+              title="View live food menu and pre-ordering"
+            >
+              <Utensils size={15} />
+              <span>Canteen Menu</span>
+            </Link>
+            <Link
+              to="/staff"
+              className="adm-btn adm-btn-secondary adm-btn-sm"
+              title="Open staff kitchen operations"
+            >
+              <ClipboardList size={15} />
+              <span>Staff Dashboard</span>
+            </Link>
+            <button
+              type="button"
+              className="adm-btn adm-btn-primary adm-btn-sm"
+              onClick={handleExportCSV}
+            >
+              <Download size={15} />
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </header>
+
+        {/* Navigation Tabs */}
+        <nav className="adm-tabs" aria-label="Admin dashboard sections">
+          <button
+            type="button"
+            className={`adm-tab ${activeTab === 'analytics' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('analytics')}
+          >
+            <BarChart3 size={16} />
+            <span>Food Waste Analytics</span>
+          </button>
+          <button
+            type="button"
+            className={`adm-tab ${activeTab === 'accountability' ? 'is-active' : ''}`}
+            onClick={() => setActiveTab('accountability')}
+          >
+            <Target size={16} />
+            <span>Weekly Reduction &amp; Accountability</span>
+          </button>
+          {user?.role === 'admin' && (
+            <button
+              type="button"
+              className={`adm-tab ${activeTab === 'users' ? 'is-active' : ''}`}
+              onClick={() => setActiveTab('users')}
+            >
+              <ShieldCheck size={16} />
+              <span>User &amp; Staff Management</span>
+            </button>
+          )}
+        </nav>
+
+        {/* ============================================================
+            TAB 1: Food Waste Analytics
+            ============================================================ */}
+        {activeTab === 'analytics' && (
+          <div className="adm-stack">
+            {/* Analytics Filters Bar */}
+            <section className="adm-card" aria-label="Analytics filters">
+              <div className="adm-section-head">
+                <div className="adm-section-title">
+                  <Calendar size={18} color="#E98A35" />
+                  <span>Analytics Filters</span>
+                  {analyticsLoading && (
+                    <span className="adm-badge adm-badge--peach">Updating...</span>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                  {[
+                    { key: 'all', label: 'All Dates' },
+                    { key: '7d', label: 'Last 7 Days' },
+                    { key: '14d', label: 'Last 14 Days' },
+                    { key: '30d', label: 'Last 30 Days' }
+                  ].map((p) => (
+                    <button
+                      key={p.key}
+                      type="button"
+                      className={`adm-btn adm-btn-xs ${filterPreset === p.key ? 'adm-btn-primary' : 'adm-btn-secondary'}`}
+                      onClick={() => applyDatePreset(p.key)}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      className="adm-btn adm-btn-soft adm-btn-xs"
+                      onClick={resetAnalyticsFilters}
+                    >
+                      <X size={13} />
+                      <span>Reset</span>
+                    </button>
+                  )}
                 </div>
               </div>
-            </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Discarded Waste Threshold:</span>
-              <input
-                type="number"
-                min="1"
-                max="100"
-                className="form-input"
-                style={{ width: '80px', textAlign: 'center', fontWeight: 700 }}
-                value={wasteThreshold}
-                onChange={(e) => setWasteThreshold(Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 20)))}
-              />
-              <span style={{ fontWeight: 700, color: 'var(--text-muted)' }}>%</span>
+              <div className="adm-filters-grid">
+                <div>
+                  <label className="adm-label" htmlFor="analytics-start-date">
+                    From Date {startDateFilter ? `(${formatDateDDMMYYYY(startDateFilter)})` : ''}
+                  </label>
+                  <input
+                    id="analytics-start-date"
+                    type="date"
+                    className="adm-input"
+                    value={startDateFilter}
+                    onChange={(e) => {
+                      setFilterPreset('custom');
+                      setStartDateFilter(e.target.value);
+                    }}
+                  />
+                </div>
 
-              <div style={{ display: 'flex', gap: '0.25rem', marginLeft: '0.5rem' }}>
-                {[10, 15, 20, 25].map((preset) => (
-                  <button
-                    key={preset}
-                    type="button"
-                    className={`btn btn-sm ${wasteThreshold === preset ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ padding: '0.25rem 0.5rem', fontSize: '0.75rem' }}
-                    onClick={() => setWasteThreshold(preset)}
+                <div>
+                  <label className="adm-label" htmlFor="analytics-end-date">
+                    To Date {endDateFilter ? `(${formatDateDDMMYYYY(endDateFilter)})` : ''}
+                  </label>
+                  <input
+                    id="analytics-end-date"
+                    type="date"
+                    className="adm-input"
+                    value={endDateFilter}
+                    onChange={(e) => {
+                      setFilterPreset('custom');
+                      setEndDateFilter(e.target.value);
+                    }}
+                  />
+                </div>
+
+                <div>
+                  <label className="adm-label" htmlFor="analytics-meal-period">
+                    Meal Period
+                  </label>
+                  <select
+                    id="analytics-meal-period"
+                    className="adm-select"
+                    value={servingPeriodFilter}
+                    onChange={(e) => setServingPeriodFilter(e.target.value)}
                   >
-                    {preset}%
-                  </button>
-                ))}
+                    <option value="All">All Meal Periods</option>
+                    <option value="Breakfast">Breakfast</option>
+                    <option value="Lunch">Lunch</option>
+                    <option value="Snacks">Snacks</option>
+                  </select>
+                </div>
               </div>
-            </div>
-          </div>
+            </section>
 
-          {/* Dynamic Rule-Based Recommendation Banner */}
-          {currentRecommendation && (
-            <div
+            {/* Configurable Actual Discarded Waste Threshold */}
+            <section
+              className="adm-card"
               style={{
-                marginBottom: '1.5rem',
-                padding: '1rem 1.25rem',
-                borderRadius: 'var(--radius-md)',
                 display: 'flex',
-                alignItems: 'flex-start',
-                gap: '0.75rem',
-                background:
-                  currentRecommendation.type === 'warning'
-                    ? 'rgba(239, 68, 68, 0.12)'
-                    : currentRecommendation.type === 'info'
-                    ? 'rgba(245, 158, 11, 0.12)'
-                    : 'rgba(16, 185, 129, 0.12)',
-                border: `1px solid ${
-                  currentRecommendation.type === 'warning'
-                    ? 'rgba(239, 68, 68, 0.3)'
-                    : currentRecommendation.type === 'info'
-                    ? 'rgba(245, 158, 11, 0.3)'
-                    : 'rgba(16, 185, 129, 0.3)'
-                }`,
-                color:
-                  currentRecommendation.type === 'warning'
-                    ? 'var(--color-accent-rose)'
-                    : currentRecommendation.type === 'info'
-                    ? 'var(--color-accent-amber)'
-                    : 'var(--color-accent-emerald)'
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '1rem'
               }}
             >
-              {currentRecommendation.type === 'warning' ? (
-                <AlertTriangle size={22} style={{ flexShrink: 0, marginTop: '2px' }} />
-              ) : currentRecommendation.type === 'info' ? (
-                <Lightbulb size={22} style={{ flexShrink: 0, marginTop: '2px' }} />
-              ) : (
-                <CheckCircle2 size={22} style={{ flexShrink: 0, marginTop: '2px' }} />
-              )}
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '0.95rem', marginBottom: '0.2rem' }}>
-                  {currentRecommendation.title}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem', flex: '1 1 320px' }}>
+                <div className="adm-icon-box adm-icon-box--peach">
+                  <Sliders size={19} />
                 </div>
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-main)', lineHeight: '1.5' }}>
-                  {currentRecommendation.text}
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>
+                    Configurable Actual Discarded Waste Threshold
+                  </div>
+                  <div style={{ color: 'var(--adm-text-secondary)', fontSize: '0.84rem' }}>
+                    Target threshold applied to <strong>Actual Discarded Food Waste Rate</strong> (Discarded ÷ Prepared × 100). Default: 20%. Note: Leftover rate is monitored separately.
+                  </div>
                 </div>
               </div>
-            </div>
-          )}
 
-          {/* Top KPI Stat Cards - 3 Food Quantity Fields */}
-          <div className="stat-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))' }}>
-            {/* 1. Prepared Portions */}
-            <div className="stat-card">
-              <div className="stat-icon" style={{ background: 'rgba(148, 163, 184, 0.15)', color: '#cbd5e1' }}>
-                <BarChart3 size={24} />
-              </div>
-              <div>
-                <div className="stat-value">{overview?.summary?.totalPrepared || 0}</div>
-                <div className="stat-label">Quantity Prepared</div>
-              </div>
-            </div>
-
-            {/* 2. Sold Portions */}
-            <div className="stat-card">
-              <div className="stat-icon" style={{ background: 'rgba(16, 185, 129, 0.15)', color: 'var(--color-primary)' }}>
-                <CheckCircle2 size={24} />
-              </div>
-              <div>
-                <div className="stat-value" style={{ color: 'var(--color-primary)' }}>
-                  {overview?.summary?.totalSold || 0}
-                </div>
-                <div className="stat-label">Quantity Sold</div>
-              </div>
-            </div>
-
-            {/* 3. Quantity Discarded */}
-            <div className="stat-card" style={{ border: isHighWaste ? '1px solid rgba(239, 68, 68, 0.4)' : undefined }}>
-              <div
-                className="stat-icon"
-                style={{
-                  background: isHighWaste ? 'rgba(239, 68, 68, 0.2)' : 'rgba(239, 68, 68, 0.12)',
-                  color: 'var(--color-accent-rose)'
-                }}
-              >
-                <Trash2 size={24} />
-              </div>
-              <div>
-                <div className="stat-value" style={{ color: isHighWaste ? 'var(--color-accent-rose)' : 'var(--text-main)' }}>
-                  {overview?.summary?.totalDiscarded || 0}
-                </div>
-                <div className="stat-label" style={{ fontWeight: 600 }}>
-                  Quantity Discarded {isHighWaste && <span className="badge badge-rose" style={{ marginLeft: '4px' }}>≥ Threshold</span>}
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Food Waste Percentage (Actual Discarded / Prepared * 100) */}
-            <div className="stat-card" style={{ border: isHighWaste ? '1px solid rgba(239, 68, 68, 0.4)' : undefined }}>
-              <div
-                className="stat-icon"
-                style={{
-                  background: isHighWaste ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                  color: isHighWaste ? 'var(--color-accent-rose)' : 'var(--color-primary)'
-                }}
-              >
-                {isHighWaste ? <AlertTriangle size={24} /> : <TrendingDown size={24} />}
-              </div>
-              <div>
-                <div className="stat-value" style={{ color: isHighWaste ? 'var(--color-accent-rose)' : 'var(--color-primary)' }}>
-                  {totalPreparedOverview > 0
-                    ? `${discardedRate}%`
-                    : (overview?.summary?.totalRecords || 0) > 0
-                    ? 'N/A'
-                    : '0%'}
-                </div>
-                <div className="stat-label">
-                  Food Waste %{' '}
-                  <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)', fontWeight: 400 }}>
-                    (Actual Discarded ÷ Prepared)
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Smart Waste Alerts & Previous Period Comparison */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
-            {/* Smart Waste Alerts */}
-            <div className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
-                <h3 style={{ fontSize: '1.05rem', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                  <AlertTriangle size={18} color={highWasteAlertItems.length > 0 ? 'var(--color-accent-rose)' : 'var(--color-primary)'} />
-                  <span>Smart Waste Alerts (≥ {wasteThreshold}%)</span>
-                </h3>
-                <span className="badge" style={{ background: highWasteAlertItems.length > 0 ? 'rgba(239, 68, 68, 0.18)' : 'rgba(16, 185, 129, 0.15)', color: highWasteAlertItems.length > 0 ? 'var(--color-accent-rose)' : 'var(--color-primary)' }}>
-                  {highWasteAlertItems.length} {highWasteAlertItems.length === 1 ? 'Alert' : 'Alerts'}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.84rem', color: 'var(--adm-text-secondary)', fontWeight: 600 }}>
+                  Threshold:
                 </span>
-              </div>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  className="adm-input"
+                  style={{ width: '78px', textAlign: 'center', fontWeight: 700 }}
+                  value={wasteThreshold}
+                  onChange={(e) =>
+                    setWasteThreshold(Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 20)))
+                  }
+                />
+                <span style={{ fontWeight: 700, color: 'var(--adm-text-secondary)' }}>%</span>
 
-              {highWasteAlertItems.length === 0 ? (
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '0.65rem 0' }}>
-                  No menu items exceed the {wasteThreshold}% discarded waste threshold for the selected filters.
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
-                  {highWasteAlertItems.slice(0, 5).map((item) => (
-                    <div
-                      key={item.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: '0.75rem',
-                        padding: '0.6rem 0.75rem',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'rgba(239, 68, 68, 0.08)',
-                        border: '1px solid rgba(239, 68, 68, 0.22)'
-                      }}
+                <div style={{ display: 'flex', gap: '0.3rem', marginLeft: '0.35rem' }}>
+                  {[10, 15, 20, 25].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`adm-btn adm-btn-xs ${wasteThreshold === preset ? 'adm-btn-primary' : 'adm-btn-secondary'}`}
+                      onClick={() => setWasteThreshold(preset)}
                     >
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                          <span>{item.name}</span>
-                          {item.isRepeatedHighWaste && (
-                            <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.2)', color: 'var(--color-accent-amber)', fontSize: '0.68rem', padding: '0.1rem 0.4rem' }}>
-                              Repeated ({item.highWasteDaysCount} sessions)
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                          {item.quantityDiscarded} discarded of {item.quantityPrepared} prepared
-                        </div>
-                      </div>
-                      <span style={{ fontWeight: 800, color: 'var(--color-accent-rose)', fontSize: '0.92rem', whiteSpace: 'nowrap' }}>
-                        {item.foodWastePercentage.toFixed(1)}%
-                      </span>
-                    </div>
+                      {preset}%
+                    </button>
                   ))}
                 </div>
-              )}
-            </div>
-
-            {/* Previous Equivalent Period Comparison */}
-            <div className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
-                <h3 style={{ fontSize: '1.05rem', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
-                  {overview?.previousPeriodComparison?.direction === 'decreased' ? (
-                    <TrendingDown size={18} color="var(--color-primary)" />
-                  ) : overview?.previousPeriodComparison?.direction === 'increased' ? (
-                    <TrendingUp size={18} color="var(--color-accent-rose)" />
-                  ) : (
-                    <BarChart3 size={18} color="var(--text-muted)" />
-                  )}
-                  <span>Previous Period Comparison</span>
-                </h3>
-                {overview?.previousPeriodComparison?.comparisonLabel && (
-                  <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)' }}>
-                    {overview.previousPeriodComparison.comparisonLabel}
-                  </span>
-                )}
               </div>
+            </section>
 
-              {overview?.previousPeriodComparison?.hasPreviousData ? (() => {
-                const cmp = overview.previousPeriodComparison;
-                const isBetter = cmp.direction === 'decreased';
-                const isWorse = cmp.direction === 'increased';
-                const absDelta = Math.abs(cmp.rateDelta || 0).toFixed(2);
-                return (
-                  <div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
-                      <div style={{ background: 'var(--bg-elevated)', padding: '0.65rem 0.8rem', borderRadius: 'var(--radius-sm)' }}>
-                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                          Previous ({formatDateDDMMYYYY(cmp.previousPeriod.startDate)} – {formatDateDDMMYYYY(cmp.previousPeriod.endDate)})
-                        </div>
-                        <div style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '0.2rem' }}>
-                          {cmp.previousPeriod.wastePercentage}%
-                        </div>
-                        <div style={{ fontSize: '0.73rem', color: 'var(--text-dim)' }}>
-                          {cmp.previousPeriod.totalDiscarded}/{cmp.previousPeriod.totalPrepared} portions
-                        </div>
-                      </div>
-
-                      <div style={{ background: 'var(--bg-elevated)', padding: '0.65rem 0.8rem', borderRadius: 'var(--radius-sm)' }}>
-                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                          Current ({formatDateDDMMYYYY(cmp.currentPeriod.startDate)} – {formatDateDDMMYYYY(cmp.currentPeriod.endDate)})
-                        </div>
-                        <div style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '0.2rem', color: isBetter ? 'var(--color-primary)' : isWorse ? 'var(--color-accent-rose)' : 'var(--text-main)' }}>
-                          {cmp.currentPeriod.wastePercentage}%
-                        </div>
-                        <div style={{ fontSize: '0.73rem', color: 'var(--text-dim)' }}>
-                          {cmp.currentPeriod.totalDiscarded}/{cmp.currentPeriod.totalPrepared} portions
-                        </div>
-                      </div>
-                    </div>
-
-                    <div
-                      style={{
-                        fontSize: '0.84rem',
-                        fontWeight: 600,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.4rem',
-                        color: isBetter ? 'var(--color-primary)' : isWorse ? 'var(--color-accent-rose)' : 'var(--text-muted)'
-                      }}
-                    >
-                      {isBetter ? (
-                        <>
-                          <ArrowDownRight size={16} />
-                          <span>Waste decreased by {absDelta} percentage points compared to the previous period.</span>
-                        </>
-                      ) : isWorse ? (
-                        <>
-                          <ArrowUpRight size={16} />
-                          <span>Waste increased by {absDelta} percentage points compared to the previous period.</span>
-                        </>
-                      ) : (
-                        <span>Waste percentage remained unchanged compared to the previous period.</span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })() : (
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '0.65rem 0', lineHeight: 1.5 }}>
-                  Insufficient baseline data in the previous equivalent period to compare waste percentages.
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Revenue & Financial Estimates Summary */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem', marginBottom: '1rem' }}>
-            {/* Estimated Value of Discarded Food */}
-            <div className="card" style={{ background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(19, 29, 51, 0.8))' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Estimated Discarded Food Value (Estimate)</div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-accent-rose)' }}>
-                {overview?.summary?.hasValidMenuPriceData ? (
-                  `₹${(overview?.summary?.estimatedDiscardedWasteCost || 0).toLocaleString()}`
+            {/* Dynamic Rule-Based Recommendation Banner */}
+            {currentRecommendation && (
+              <div
+                className={`adm-alert ${
+                  currentRecommendation.type === 'warning'
+                    ? 'adm-alert--error'
+                    : currentRecommendation.type === 'info'
+                    ? 'adm-alert--warning'
+                    : 'adm-alert--success'
+                }`}
+              >
+                {currentRecommendation.type === 'warning' ? (
+                  <AlertTriangle size={20} />
+                ) : currentRecommendation.type === 'info' ? (
+                  <Lightbulb size={20} />
                 ) : (
-                  <span style={{ fontSize: '1.2rem', color: 'var(--text-dim)' }}>Pricing Unavailable</span>
+                  <CheckCircle2 size={20} />
                 )}
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.5rem' }}>
-                {overview?.summary?.hasValidMenuPriceData
-                  ? 'Estimated loss calculated from Actual Discarded Quantity × Menu Price (unsold retained items excluded).'
-                  : 'Menu price data is unavailable for discarded food items.'}
-              </div>
-            </div>
-
-            {/* Estimated Sales Revenue */}
-            <div className="card" style={{ background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(19, 29, 51, 0.8))' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Estimated Canteen Sales Revenue (Estimate)</div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-primary)' }}>
-                ₹{overview?.summary?.totalRevenue?.toLocaleString() || 0}
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.5rem' }}>
-                Estimated sales revenue from sold portions (Sold Portions × Menu Price).
-              </div>
-            </div>
-
-            {/* Estimated Unsold / Leftover Value */}
-            <div className="card" style={{ background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(19, 29, 51, 0.8))' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Estimated Unsold Leftover Value (Estimate)</div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-accent-amber)' }}>
-                ₹{overview?.summary?.estimatedLeftoverCost?.toLocaleString() || 0}
-              </div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.5rem' }}>
-                Estimated value of unsold surplus portions — tracked separately and not assumed discarded.
-              </div>
-            </div>
-          </div>
-
-          {/* Distinction Banner: Actual Recorded Counts vs. Estimates */}
-          <div
-            style={{
-              marginBottom: '2rem',
-              padding: '0.75rem 1rem',
-              borderRadius: 'var(--radius-md)',
-              background: 'rgba(59, 130, 246, 0.08)',
-              border: '1px solid rgba(59, 130, 246, 0.2)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '0.6rem',
-              fontSize: '0.82rem',
-              color: 'var(--text-muted)'
-            }}
-          >
-            <Info size={16} color="#60a5fa" style={{ flexShrink: 0 }} />
-            <div>
-              <strong>Actual Recorded Counts vs. Price Estimates:</strong> Prepared, sold, and discarded counts reflect exact staff entries. Financial figures (₹) are estimates calculated from current catalog prices, and unsold portions are not automatically treated as discarded.
-            </div>
-          </div>
-
-          {/* Simple Rule-Based Preparation Suggestions */}
-          {preparationSuggestions.length > 0 && (
-            <div className="card" style={{ marginBottom: '2rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
                 <div>
-                  <h3 style={{ fontSize: '1.1rem', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Lightbulb size={18} color="var(--color-primary)" />
-                    <span>Rule-Based Preparation Suggestions</span>
-                  </h3>
-                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
-                    Transparent rule using historical Prepared &amp; Sold averages per session (Avg Sold + 5% buffer). Not AI-generated.
-                  </p>
+                  <div style={{ fontWeight: 700, fontSize: '0.94rem' }}>
+                    {currentRecommendation.title}
+                  </div>
+                  <div className="adm-alert-body">{currentRecommendation.text}</div>
+                </div>
+              </div>
+            )}
+
+            {/* Top KPI Stat Cards */}
+            <section className="adm-kpi-grid" aria-label="Key food waste metrics">
+              <div className="adm-kpi-card">
+                <div className="adm-icon-box adm-icon-box--peach">
+                  <BarChart3 size={22} />
+                </div>
+                <div>
+                  <div className="adm-kpi-value">{overview?.summary?.totalPrepared || 0}</div>
+                  <div className="adm-kpi-label">Quantity Prepared</div>
                 </div>
               </div>
 
-              <div className="table-responsive">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Menu Item</th>
-                      <th>Sessions</th>
-                      <th>Avg Prepared</th>
-                      <th>Avg Sold</th>
-                      <th>Suggested Next Prep</th>
-                      <th>Rule Basis</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preparationSuggestions.slice(0, 6).map((item) => (
-                      <tr key={item.id}>
-                        <td style={{ fontWeight: 600 }}>{item.name}</td>
-                        <td>{item.daysRecorded}</td>
-                        <td>{item.avgPrepared}</td>
-                        <td style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{item.avgSold}</td>
-                        <td>
-                          <span className="badge badge-student" style={{ fontWeight: 700 }}>
-                            {item.suggestedPrepQuantity} portions
-                          </span>
-                        </td>
-                        <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{item.suggestionReason}</td>
-                      </tr>
+              <div className="adm-kpi-card">
+                <div className="adm-icon-box adm-icon-box--success">
+                  <CheckCircle2 size={22} />
+                </div>
+                <div>
+                  <div className="adm-kpi-value" style={{ color: 'var(--adm-success-text)' }}>
+                    {overview?.summary?.totalSold || 0}
+                  </div>
+                  <div className="adm-kpi-label">Quantity Sold</div>
+                </div>
+              </div>
+
+              <div className={`adm-kpi-card ${isHighWaste ? 'adm-kpi-card--alert' : ''}`}>
+                <div className="adm-icon-box adm-icon-box--error">
+                  <Trash2 size={22} />
+                </div>
+                <div>
+                  <div
+                    className="adm-kpi-value"
+                    style={{ color: isHighWaste ? 'var(--adm-error-text)' : 'var(--adm-text)' }}
+                  >
+                    {overview?.summary?.totalDiscarded || 0}
+                  </div>
+                  <div className="adm-kpi-label">
+                    Quantity Discarded{' '}
+                    {isHighWaste && (
+                      <span className="adm-badge adm-badge--error" style={{ marginLeft: '4px', padding: '0.12rem 0.45rem' }}>
+                        ≥ Threshold
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className={`adm-kpi-card ${isHighWaste ? 'adm-kpi-card--alert' : ''}`}>
+                <div className={`adm-icon-box ${isHighWaste ? 'adm-icon-box--error' : 'adm-icon-box--success'}`}>
+                  {isHighWaste ? <AlertTriangle size={22} /> : <TrendingDown size={22} />}
+                </div>
+                <div>
+                  <div
+                    className="adm-kpi-value"
+                    style={{ color: isHighWaste ? 'var(--adm-error-text)' : 'var(--adm-success-text)' }}
+                  >
+                    {totalPreparedOverview > 0
+                      ? `${discardedRate}%`
+                      : (overview?.summary?.totalRecords || 0) > 0
+                      ? 'N/A'
+                      : '0%'}
+                  </div>
+                  <div className="adm-kpi-label">
+                    Food Waste %{' '}
+                    <span style={{ fontSize: '0.73rem', fontWeight: 500 }}>
+                      (Actual Discarded ÷ Prepared)
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            {/* Smart Waste Alerts & Previous Period Comparison */}
+            <div className="adm-grid-2">
+              {/* Smart Waste Alerts */}
+              <div className="adm-card">
+                <div className="adm-section-head" style={{ marginBottom: '0.75rem' }}>
+                  <h3 className="adm-section-title">
+                    <AlertTriangle
+                      size={18}
+                      color={highWasteAlertItems.length > 0 ? '#B91C1C' : '#15803D'}
+                    />
+                    <span>Smart Waste Alerts (≥ {wasteThreshold}%)</span>
+                  </h3>
+                  <span
+                    className={`adm-badge ${
+                      highWasteAlertItems.length > 0 ? 'adm-badge--error' : 'adm-badge--success'
+                    }`}
+                  >
+                    {highWasteAlertItems.length} {highWasteAlertItems.length === 1 ? 'Alert' : 'Alerts'}
+                  </span>
+                </div>
+
+                {highWasteAlertItems.length === 0 ? (
+                  <div style={{ fontSize: '0.86rem', color: 'var(--adm-text-secondary)', padding: '0.5rem 0' }}>
+                    No menu items exceed the {wasteThreshold}% discarded waste threshold for the selected filters.
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                    {highWasteAlertItems.slice(0, 5).map((item) => (
+                      <div key={item.id} className="adm-waste-alert-row">
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontWeight: 700,
+                              fontSize: '0.88rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.45rem',
+                              flexWrap: 'wrap'
+                            }}
+                          >
+                            <span>{item.name}</span>
+                            {item.isRepeatedHighWaste && (
+                              <span className="adm-badge adm-badge--warning">
+                                Repeated ({item.highWasteDaysCount} sessions)
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '0.78rem', color: 'var(--adm-text-secondary)' }}>
+                            {item.quantityDiscarded} discarded of {item.quantityPrepared} prepared
+                          </div>
+                        </div>
+                        <span
+                          style={{
+                            fontWeight: 800,
+                            color: 'var(--adm-error-text)',
+                            fontSize: '0.94rem',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          {item.foodWastePercentage.toFixed(1)}%
+                        </span>
+                      </div>
                     ))}
-                  </tbody>
-                </table>
+                  </div>
+                )}
+              </div>
+
+              {/* Previous Equivalent Period Comparison */}
+              <div className="adm-card">
+                <div className="adm-section-head" style={{ marginBottom: '0.75rem' }}>
+                  <h3 className="adm-section-title">
+                    {overview?.previousPeriodComparison?.direction === 'decreased' ? (
+                      <TrendingDown size={18} color="#15803D" />
+                    ) : overview?.previousPeriodComparison?.direction === 'increased' ? (
+                      <TrendingUp size={18} color="#B91C1C" />
+                    ) : (
+                      <BarChart3 size={18} color="#77716A" />
+                    )}
+                    <span>Previous Period Comparison</span>
+                  </h3>
+                  {overview?.previousPeriodComparison?.comparisonLabel && (
+                    <span style={{ fontSize: '0.76rem', color: 'var(--adm-text-secondary)' }}>
+                      {overview.previousPeriodComparison.comparisonLabel}
+                    </span>
+                  )}
+                </div>
+
+                {overview?.previousPeriodComparison?.hasPreviousData ? (() => {
+                  const cmp = overview.previousPeriodComparison;
+                  const isBetter = cmp.direction === 'decreased';
+                  const isWorse = cmp.direction === 'increased';
+                  const absDelta = Math.abs(cmp.rateDelta || 0).toFixed(2);
+                  return (
+                    <div>
+                      <div className="adm-grid-2" style={{ gap: '0.75rem', marginBottom: '0.8rem' }}>
+                        <div className="adm-subpanel">
+                          <div style={{ fontSize: '0.74rem', color: 'var(--adm-text-secondary)' }}>
+                            Previous ({formatDateDDMMYYYY(cmp.previousPeriod.startDate)} – {formatDateDDMMYYYY(cmp.previousPeriod.endDate)})
+                          </div>
+                          <div style={{ fontSize: '1.25rem', fontWeight: 800, marginTop: '0.2rem' }}>
+                            {cmp.previousPeriod.wastePercentage}%
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--adm-text-secondary)' }}>
+                            {cmp.previousPeriod.totalDiscarded}/{cmp.previousPeriod.totalPrepared} portions
+                          </div>
+                        </div>
+
+                        <div className="adm-subpanel">
+                          <div style={{ fontSize: '0.74rem', color: 'var(--adm-text-secondary)' }}>
+                            Current ({formatDateDDMMYYYY(cmp.currentPeriod.startDate)} – {formatDateDDMMYYYY(cmp.currentPeriod.endDate)})
+                          </div>
+                          <div
+                            style={{
+                              fontSize: '1.25rem',
+                              fontWeight: 800,
+                              marginTop: '0.2rem',
+                              color: isBetter
+                                ? 'var(--adm-success-text)'
+                                : isWorse
+                                ? 'var(--adm-error-text)'
+                                : 'var(--adm-text)'
+                            }}
+                          >
+                            {cmp.currentPeriod.wastePercentage}%
+                          </div>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--adm-text-secondary)' }}>
+                            {cmp.currentPeriod.totalDiscarded}/{cmp.currentPeriod.totalPrepared} portions
+                          </div>
+                        </div>
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: '0.84rem',
+                          fontWeight: 600,
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.4rem',
+                          color: isBetter
+                            ? 'var(--adm-success-text)'
+                            : isWorse
+                            ? 'var(--adm-error-text)'
+                            : 'var(--adm-text-secondary)'
+                        }}
+                      >
+                        {isBetter ? (
+                          <>
+                            <ArrowDownRight size={16} />
+                            <span>Waste decreased by {absDelta} percentage points compared to the previous period.</span>
+                          </>
+                        ) : isWorse ? (
+                          <>
+                            <ArrowUpRight size={16} />
+                            <span>Waste increased by {absDelta} percentage points compared to the previous period.</span>
+                          </>
+                        ) : (
+                          <span>Waste percentage remained unchanged compared to the previous period.</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })() : (
+                  <div style={{ fontSize: '0.86rem', color: 'var(--adm-text-secondary)', padding: '0.5rem 0', lineHeight: 1.5 }}>
+                    Insufficient baseline data in the previous equivalent period to compare waste percentages.
+                  </div>
+                )}
               </div>
             </div>
-          )}
 
-          {/* Charts: Timeline & Leftovers Comparison */}
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '2rem', marginBottom: '2rem' }}>
-            {/* Timeline Chart */}
-            <div className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-                <h3 style={{ fontSize: '1.15rem' }}>Daily Food Preparation & Consumption Timeline</h3>
+            {/* Financial Analytics */}
+            <section className="adm-grid-3" aria-label="Financial analytics">
+              <div className="adm-finance-card adm-finance-card--error">
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--adm-text-secondary)' }}>
+                  Estimated Discarded Food Value (Estimate)
+                </div>
+                <div className="adm-finance-value" style={{ color: 'var(--adm-error-text)' }}>
+                  {overview?.summary?.hasValidMenuPriceData ? (
+                    `₹${(overview?.summary?.estimatedDiscardedWasteCost || 0).toLocaleString()}`
+                  ) : (
+                    <span style={{ fontSize: '1.15rem', color: 'var(--adm-text-secondary)' }}>
+                      Pricing Unavailable
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--adm-text-secondary)', lineHeight: 1.45 }}>
+                  {overview?.summary?.hasValidMenuPriceData
+                    ? 'Estimated loss calculated from Actual Discarded Quantity × Menu Price (unsold retained items excluded).'
+                    : 'Menu price data is unavailable for discarded food items.'}
+                </div>
+              </div>
+
+              <div className="adm-finance-card adm-finance-card--success">
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--adm-text-secondary)' }}>
+                  Estimated Canteen Sales Revenue (Estimate)
+                </div>
+                <div className="adm-finance-value" style={{ color: 'var(--adm-success-text)' }}>
+                  ₹{overview?.summary?.totalRevenue?.toLocaleString() || 0}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--adm-text-secondary)', lineHeight: 1.45 }}>
+                  Estimated sales revenue from sold portions (Sold Portions × Menu Price).
+                </div>
+              </div>
+
+              <div className="adm-finance-card adm-finance-card--warning">
+                <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--adm-text-secondary)' }}>
+                  Estimated Unsold Leftover Value (Estimate)
+                </div>
+                <div className="adm-finance-value" style={{ color: 'var(--adm-warning-text)' }}>
+                  ₹{overview?.summary?.estimatedLeftoverCost?.toLocaleString() || 0}
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--adm-text-secondary)', lineHeight: 1.45 }}>
+                  Estimated value of unsold surplus portions — tracked separately and not assumed discarded.
+                </div>
+              </div>
+            </section>
+
+            {/* Actual Recorded Counts vs. Estimates */}
+            <div className="adm-alert adm-alert--info">
+              <Info size={17} />
+              <div className="adm-alert-body" style={{ marginTop: 0 }}>
+                <strong>Actual Recorded Counts vs. Price Estimates:</strong> Prepared, sold, and discarded counts reflect exact staff entries. Financial figures (₹) are estimates calculated from current catalog prices, and unsold portions are not automatically treated as discarded.
+              </div>
+            </div>
+
+            {/* Rule-Based Preparation Suggestions */}
+            {preparationSuggestions.length > 0 && (
+              <div className="adm-card">
+                <div className="adm-section-head">
+                  <div>
+                    <h3 className="adm-section-title">
+                      <Lightbulb size={18} color="#E98A35" />
+                      <span>Rule-Based Preparation Suggestions</span>
+                    </h3>
+                    <p className="adm-section-sub">
+                      Transparent rule using historical Prepared &amp; Sold averages per session (Avg Sold + 5% buffer). Not AI-generated.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="adm-table-wrap">
+                  <table className="adm-table">
+                    <thead>
+                      <tr>
+                        <th>Menu Item</th>
+                        <th>Sessions</th>
+                        <th>Avg Prepared</th>
+                        <th>Avg Sold</th>
+                        <th>Suggested Next Prep</th>
+                        <th>Rule Basis</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preparationSuggestions.slice(0, 6).map((item) => (
+                        <tr key={item.id}>
+                          <td style={{ fontWeight: 700 }}>{item.name}</td>
+                          <td>{item.daysRecorded}</td>
+                          <td>{item.avgPrepared}</td>
+                          <td style={{ color: 'var(--adm-success-text)', fontWeight: 700 }}>
+                            {item.avgSold}
+                          </td>
+                          <td>
+                            <span className="adm-badge adm-badge--peach">
+                              {item.suggestedPrepQuantity} portions
+                            </span>
+                          </td>
+                          <td style={{ fontSize: '0.82rem', color: 'var(--adm-text-secondary)' }}>
+                            {item.suggestionReason}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Food Preparation Timeline Chart */}
+            <div className="adm-card">
+              <div className="adm-section-head">
+                <h3 className="adm-section-title">Daily Food Preparation &amp; Consumption Timeline</h3>
                 <div style={{ display: 'flex', gap: '0.4rem' }}>
                   {['daily', 'weekly', 'monthly'].map((int) => (
                     <button
                       key={int}
                       type="button"
-                      className={`btn btn-sm ${trendInterval === int ? 'btn-primary' : 'btn-secondary'}`}
+                      className={`adm-btn adm-btn-sm ${trendInterval === int ? 'adm-btn-primary' : 'adm-btn-secondary'}`}
                       onClick={() => setTrendInterval(int)}
                     >
                       {int.charAt(0).toUpperCase() + int.slice(1)}
@@ -1279,11 +1274,11 @@ const AdminDashboard = () => {
                 </div>
               </div>
 
-              <div className="chart-container">
+              <div className="adm-chart-container">
                 {trends.length > 0 ? (
                   <Line data={trendChartData} options={chartOptions} />
                 ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-dim)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--adm-text-secondary)' }}>
                     No timeline records available yet.
                   </div>
                 )}
@@ -1291,1392 +1286,1144 @@ const AdminDashboard = () => {
             </div>
 
             {/* Item-wise Bar Chart */}
-            <div className="card">
-              <h3 style={{ fontSize: '1.15rem', marginBottom: '1rem' }}>
-                Sold Portions vs Discarded Portions by Menu Item
-              </h3>
-              <div className="chart-container">
+            <div className="adm-card">
+              <div className="adm-section-head">
+                <h3 className="adm-section-title">
+                  Sold Portions vs Discarded Portions by Menu Item
+                </h3>
+              </div>
+              <div className="adm-chart-container">
                 {itemWise.length > 0 ? (
                   <Bar data={itemBarData} options={chartOptions} />
                 ) : (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--text-dim)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', color: 'var(--adm-text-secondary)' }}>
                     No item records available.
                   </div>
                 )}
               </div>
             </div>
-          </div>
 
-          {/* Menu-Wise Food Quantity & Waste Analytics Table */}
-          <div className="card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.75rem' }}>
-              <div>
-                <h3 style={{ fontSize: '1.15rem', margin: 0, fontWeight: 700 }}>Menu-Wise Food Quantity & Waste Breakdown</h3>
-                <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                  Individual menu item quantities: Prepared, Sold, Actual Discarded, Food Waste % (Discarded ÷ Prepared × 100), and Estimated Discarded Loss.
-                </p>
-              </div>
-
-              {processedMenuItems.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleExportCSV}
-                  title="Export Menu-Wise Quantities to CSV"
-                >
-                  <Download size={14} style={{ marginRight: '0.4rem' }} />
-                  Export Menu-Wise CSV
-                </button>
-              )}
-            </div>
-
-            {processedMenuItems.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '3rem 1.5rem', color: 'var(--text-muted)' }}>
-                <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem' }}>📊</div>
-                <div style={{ fontWeight: 600, fontSize: '1.1rem', marginBottom: '0.5rem', color: 'var(--text-main)' }}>
-                  No Daily Food Records Found
+            {/* Menu-Wise Food Quantity & Waste Breakdown */}
+            <div className="adm-card">
+              <div className="adm-section-head">
+                <div>
+                  <h3 className="adm-section-title">Menu-Wise Food Quantity &amp; Waste Breakdown</h3>
+                  <p className="adm-section-sub">
+                    Individual menu item quantities: Prepared, Sold, Actual Discarded, Food Waste % (Discarded ÷ Prepared × 100), and Estimated Discarded Loss.
+                  </p>
                 </div>
-                <div style={{ maxWidth: '480px', margin: '0 auto 1.5rem', fontSize: '0.9rem', lineHeight: '1.5' }}>
-                  No food preparation, leftover, or discarded food data has been logged for this period yet. Staff can log daily serving periods directly from the kitchen terminal.
-                </div>
-                <Link to="/staff" className="btn btn-primary btn-sm">
-                  Go to Staff Operations Dashboard
-                </Link>
-              </div>
-            ) : (
-              <div>
-                {/* Highlight Cards to immediately identify highest discarded quantity and waste percentage */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-                    gap: '1rem',
-                    marginBottom: '1.25rem'
-                  }}
-                >
-                  <div
-                    style={{
-                      padding: '0.85rem 1rem',
-                      borderRadius: 'var(--radius-md)',
-                      background: 'rgba(239, 68, 68, 0.08)',
-                      border: '1px solid rgba(239, 68, 68, 0.25)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between'
-                    }}
+
+                {processedMenuItems.length > 0 && (
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn-soft adm-btn-sm"
+                    onClick={handleExportCSV}
+                    title="Export Menu-Wise Quantities to CSV"
                   >
-                    <div>
-                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-accent-rose)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                        Highest Discarded Item
+                    <Download size={14} />
+                    <span>Export Menu-Wise CSV</span>
+                  </button>
+                )}
+              </div>
+
+              {processedMenuItems.length === 0 ? (
+                <div className="adm-empty">
+                  <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--adm-text)', marginBottom: '0.45rem' }}>
+                    No Daily Food Records Found
+                  </div>
+                  <div style={{ maxWidth: '480px', margin: '0 auto 1.25rem', fontSize: '0.88rem', lineHeight: 1.5 }}>
+                    No food preparation, leftover, or discarded food data has been logged for this period yet. Staff can log daily serving periods directly from the kitchen terminal.
+                  </div>
+                  <Link to="/staff" className="adm-btn adm-btn-primary adm-btn-sm">
+                    Go to Staff Operations Dashboard
+                  </Link>
+                </div>
+              ) : (
+                <div>
+                  {/* Highlight Cards */}
+                  <div className="adm-grid-2" style={{ marginBottom: '1.15rem' }}>
+                    <div className="adm-highlight-box adm-highlight-box--error">
+                      <div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--adm-error-text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                          Highest Discarded Item
+                        </div>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 700, marginTop: '0.2rem' }}>
+                          {topDiscardedItem ? topDiscardedItem.name : 'None'}
+                        </div>
                       </div>
-                      <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '0.2rem' }}>
-                        {topDiscardedItem ? topDiscardedItem.name : 'None'}
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <span className="badge" style={{ background: 'rgba(239, 68, 68, 0.2)', color: 'var(--color-accent-rose)', fontWeight: 700, fontSize: '0.85rem' }}>
+                      <span className="adm-badge adm-badge--error" style={{ fontSize: '0.84rem' }}>
                         {topDiscardedItem ? `${topDiscardedItem.quantityDiscarded} discarded` : '0'}
                       </span>
                     </div>
-                  </div>
 
-                  <div
-                    style={{
-                      padding: '0.85rem 1rem',
-                      borderRadius: 'var(--radius-md)',
-                      background: 'rgba(245, 158, 11, 0.08)',
-                      border: '1px solid rgba(245, 158, 11, 0.25)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between'
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--color-accent-amber)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                        Highest Food Waste Rate
+                    <div className="adm-highlight-box adm-highlight-box--warning">
+                      <div>
+                        <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--adm-warning-text)', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                          Highest Food Waste Rate
+                        </div>
+                        <div style={{ fontSize: '1.05rem', fontWeight: 700, marginTop: '0.2rem' }}>
+                          {topWastePercentageItem ? topWastePercentageItem.name : 'None'}
+                        </div>
                       </div>
-                      <div style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', marginTop: '0.2rem' }}>
-                        {topWastePercentageItem ? topWastePercentageItem.name : 'None'}
-                      </div>
-                    </div>
-                    <div style={{ textAlign: 'right' }}>
-                      <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.2)', color: 'var(--color-accent-amber)', fontWeight: 700, fontSize: '0.85rem' }}>
+                      <span className="adm-badge adm-badge--warning" style={{ fontSize: '0.84rem' }}>
                         {topWastePercentageItem ? `${topWastePercentageItem.foodWastePercentage.toFixed(1)}% waste` : '0.0%'}
                       </span>
                     </div>
                   </div>
-                </div>
 
-                {/* Quick Sort Controls */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)', fontWeight: 600 }}>Quick Sort:</span>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${menuSortField === 'discarded' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => {
-                      if (menuSortField === 'discarded') {
-                        setMenuSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-                      } else {
-                        setMenuSortField('discarded');
-                        setMenuSortOrder('desc');
-                      }
-                    }}
-                    style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem' }}
-                  >
-                    Highest Discarded {menuSortField === 'discarded' ? (menuSortOrder === 'desc' ? '↓' : '↑') : ''}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${menuSortField === 'wastePercentage' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => {
-                      if (menuSortField === 'wastePercentage') {
-                        setMenuSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-                      } else {
-                        setMenuSortField('wastePercentage');
-                        setMenuSortOrder('desc');
-                      }
-                    }}
-                    style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem' }}
-                  >
-                    Highest Waste % {menuSortField === 'wastePercentage' ? (menuSortOrder === 'desc' ? '↓' : '↑') : ''}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${menuSortField === 'prepared' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => {
-                      if (menuSortField === 'prepared') {
-                        setMenuSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-                      } else {
-                        setMenuSortField('prepared');
-                        setMenuSortOrder('desc');
-                      }
-                    }}
-                    style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem' }}
-                  >
-                    Quantity Prepared {menuSortField === 'prepared' ? (menuSortOrder === 'desc' ? '↓' : '↑') : ''}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${menuSortField === 'sold' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => {
-                      if (menuSortField === 'sold') {
-                        setMenuSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-                      } else {
-                        setMenuSortField('sold');
-                        setMenuSortOrder('desc');
-                      }
-                    }}
-                    style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem' }}
-                  >
-                    Quantity Sold {menuSortField === 'sold' ? (menuSortOrder === 'desc' ? '↓' : '↑') : ''}
-                  </button>
-                  <button
-                    type="button"
-                    className={`btn btn-sm ${menuSortField === 'name' ? 'btn-primary' : 'btn-secondary'}`}
-                    onClick={() => {
-                      if (menuSortField === 'name') {
-                        setMenuSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
-                      } else {
-                        setMenuSortField('name');
-                        setMenuSortOrder('asc');
-                      }
-                    }}
-                    style={{ fontSize: '0.78rem', padding: '0.25rem 0.6rem' }}
-                  >
-                    Menu Item {menuSortField === 'name' ? (menuSortOrder === 'asc' ? '↑' : '↓') : ''}
-                  </button>
-                </div>
-
-                {/* Menu-Wise Table with exact columns and bottom Total row */}
-                <div className="table-responsive">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th
-                          onClick={() => {
-                            setMenuSortField('name');
-                            setMenuSortOrder(menuSortField === 'name' && menuSortOrder === 'asc' ? 'desc' : 'asc');
-                          }}
-                          style={{ cursor: 'pointer', userSelect: 'none' }}
-                          title="Click to sort by Menu Item"
-                        >
-                          Menu Item {menuSortField === 'name' ? (menuSortOrder === 'asc' ? '▲' : '▼') : ''}
-                        </th>
-                        <th
-                          onClick={() => {
-                            setMenuSortField('prepared');
-                            setMenuSortOrder(menuSortField === 'prepared' && menuSortOrder === 'desc' ? 'asc' : 'desc');
-                          }}
-                          style={{ cursor: 'pointer', userSelect: 'none' }}
-                          title="Click to sort by Quantity Prepared"
-                        >
-                          Quantity Prepared {menuSortField === 'prepared' ? (menuSortOrder === 'desc' ? '▼' : '▲') : ''}
-                        </th>
-                        <th
-                          onClick={() => {
-                            setMenuSortField('sold');
-                            setMenuSortOrder(menuSortField === 'sold' && menuSortOrder === 'desc' ? 'asc' : 'desc');
-                          }}
-                          style={{ cursor: 'pointer', userSelect: 'none' }}
-                          title="Click to sort by Quantity Sold"
-                        >
-                          Quantity Sold {menuSortField === 'sold' ? (menuSortOrder === 'desc' ? '▼' : '▲') : ''}
-                        </th>
-                        <th
-                          onClick={() => {
-                            setMenuSortField('discarded');
-                            setMenuSortOrder(menuSortField === 'discarded' && menuSortOrder === 'desc' ? 'asc' : 'desc');
-                          }}
-                          style={{ cursor: 'pointer', userSelect: 'none' }}
-                          title="Click to sort by Quantity Discarded"
-                        >
-                          Quantity Discarded {menuSortField === 'discarded' ? (menuSortOrder === 'desc' ? '▼' : '▲') : ''}
-                        </th>
-                        <th
-                          onClick={() => {
-                            setMenuSortField('wastePercentage');
-                            setMenuSortOrder(menuSortField === 'wastePercentage' && menuSortOrder === 'desc' ? 'asc' : 'desc');
-                          }}
-                          style={{ cursor: 'pointer', userSelect: 'none' }}
-                          title="Click to sort by Food Waste Percentage"
-                        >
-                          Food Waste Percentage {menuSortField === 'wastePercentage' ? (menuSortOrder === 'desc' ? '▼' : '▲') : ''}
-                        </th>
-                        <th>Est. Discarded Value</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sortedMenuItems.map((item) => {
-                        const isTopDiscarded = maxDiscardedQty > 0 && item.quantityDiscarded === maxDiscardedQty;
-                        const isTopWastePct =
-                          maxWastePercentage > 0 &&
-                          item.quantityPrepared > 0 &&
-                          item.foodWastePercentage !== null &&
-                          Math.abs(item.foodWastePercentage - maxWastePercentage) < 0.001;
-                        const isHighWaste =
-                          item.quantityPrepared > 0 &&
-                          item.foodWastePercentage !== null &&
-                          item.foodWastePercentage >= wasteThreshold;
-
-                        return (
-                          <tr
-                            key={item.id}
-                            style={{
-                              background: isTopDiscarded ? 'rgba(239, 68, 68, 0.04)' : undefined
-                            }}
-                          >
-                            <td style={{ fontWeight: 600 }}>
-                              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                                <span>{item.name}</span>
-                                {isTopDiscarded && (
-                                  <span
-                                    className="badge"
-                                    style={{
-                                      background: 'rgba(239, 68, 68, 0.18)',
-                                      color: 'var(--color-accent-rose)',
-                                      fontSize: '0.7rem',
-                                      fontWeight: 700,
-                                      padding: '0.15rem 0.45rem'
-                                    }}
-                                    title="Item with the highest discarded quantity"
-                                  >
-                                    Top Discarded
-                                  </span>
-                                )}
-                                {isTopWastePct && (
-                                  <span
-                                    className="badge"
-                                    style={{
-                                      background: 'rgba(245, 158, 11, 0.18)',
-                                      color: 'var(--color-accent-amber)',
-                                      fontSize: '0.7rem',
-                                      fontWeight: 700,
-                                      padding: '0.15rem 0.45rem'
-                                    }}
-                                    title="Item with the highest food waste percentage"
-                                  >
-                                    Highest Waste %
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td>{item.quantityPrepared}</td>
-                            <td style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{item.quantitySold}</td>
-                            <td
-                              style={{
-                                color: item.quantityDiscarded > 0 ? 'var(--color-accent-rose)' : 'var(--text-dim)',
-                                fontWeight: item.quantityDiscarded > 0 ? 700 : 500
-                              }}
-                            >
-                              {item.quantityDiscarded}
-                            </td>
-                            <td>
-                              {item.quantityPrepared > 0 && item.foodWastePercentage !== null ? (
-                                <span
-                                  className="badge"
-                                  style={{
-                                    background: isHighWaste
-                                      ? 'rgba(239, 68, 68, 0.15)'
-                                      : item.foodWastePercentage > 0
-                                      ? 'rgba(245, 158, 11, 0.15)'
-                                      : 'rgba(16, 185, 129, 0.15)',
-                                    color: isHighWaste
-                                      ? 'var(--color-accent-rose)'
-                                      : item.foodWastePercentage > 0
-                                      ? 'var(--color-accent-amber)'
-                                      : 'var(--color-accent-emerald)',
-                                    fontWeight: 700
-                                  }}
-                                >
-                                  {item.foodWastePercentage.toFixed(1)}%
-                                </span>
-                              ) : (
-                                <span className="badge badge-demo">N/A</span>
-                              )}
-                            </td>
-                            <td style={{ color: item.estimatedDiscardedCost > 0 ? 'var(--color-accent-rose)' : 'var(--text-dim)', fontWeight: 600 }}>
-                              {item.hasValidPrice ? `₹${item.estimatedDiscardedCost.toLocaleString()}` : 'N/A'}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                    <tfoot>
-                      <tr
-                        style={{
-                          fontWeight: 'bold',
-                          background: 'rgba(255, 255, 255, 0.05)',
-                          borderTop: '2px solid var(--border-color)'
-                        }}
-                      >
-                        <td style={{ fontWeight: 700, padding: '0.85rem 1rem' }}>
-                          <strong>Total</strong>
-                        </td>
-                        <td style={{ fontWeight: 700, padding: '0.85rem 1rem' }}>{totals.quantityPrepared}</td>
-                        <td style={{ fontWeight: 700, padding: '0.85rem 1rem', color: 'var(--color-primary)' }}>
-                          {totals.quantitySold}
-                        </td>
-                        <td
-                          style={{
-                            fontWeight: 700,
-                            padding: '0.85rem 1rem',
-                            color: totals.quantityDiscarded > 0 ? 'var(--color-accent-rose)' : 'inherit'
-                          }}
-                        >
-                          {totals.quantityDiscarded}
-                        </td>
-                        <td style={{ fontWeight: 700, padding: '0.85rem 1rem' }}>
-                          {totals.quantityPrepared > 0 && totals.foodWastePercentage !== null ? (
-                            <span
-                              className="badge"
-                              style={{
-                                background: totals.foodWastePercentage >= wasteThreshold
-                                  ? 'rgba(239, 68, 68, 0.15)'
-                                  : totals.foodWastePercentage > 0
-                                  ? 'rgba(245, 158, 11, 0.15)'
-                                  : 'rgba(16, 185, 129, 0.15)',
-                                color: totals.foodWastePercentage >= wasteThreshold
-                                  ? 'var(--color-accent-rose)'
-                                  : totals.foodWastePercentage > 0
-                                  ? 'var(--color-accent-amber)'
-                                  : 'var(--color-accent-emerald)',
-                                fontWeight: 700
-                              }}
-                            >
-                              {totals.foodWastePercentage.toFixed(1)}%
-                            </span>
-                          ) : (
-                            <span className="badge badge-demo">N/A</span>
-                          )}
-                        </td>
-                        <td style={{ fontWeight: 700, padding: '0.85rem 1rem', color: totals.estimatedDiscardedCost > 0 ? 'var(--color-accent-rose)' : 'inherit' }}>
-                          ₹{totals.estimatedDiscardedCost.toLocaleString()}
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: Food Waste Accountability & Weekly Reduction Tracker */}
-      {activeTab === 'accountability' && (
-        <div>
-          {/* Header & Controls */}
-          <div className="card" style={{ marginBottom: '1.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <div style={{ background: 'rgba(16, 185, 129, 0.15)', color: 'var(--color-primary)', padding: '0.5rem', borderRadius: 'var(--radius-md)' }}>
-                <Target size={22} />
-              </div>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>Weekly Waste Reduction Scorecard & Accountability</div>
-                <div style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                  Track 7-day reduction progress, audit item disposal reasons, and manage targeted reduction actions.
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <Calendar size={15} color="var(--text-muted)" />
-                <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Reference End Date:</span>
-                <input
-                  type="date"
-                  className="form-input"
-                  style={{ width: 'auto', padding: '0.3rem 0.6rem', fontSize: '0.82rem' }}
-                  value={scorecardRefDate}
-                  onChange={(e) => setScorecardRefDate(e.target.value)}
-                />
-              </div>
-
-              {scorecardRefDate && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => setScorecardRefDate('')}
-                  style={{ fontSize: '0.75rem', padding: '0.3rem 0.6rem' }}
-                >
-                  Reset to Current
-                </button>
-              )}
-
-              {user?.role === 'admin' && (
-                <button
-                  type="button"
-                  className="btn btn-primary btn-sm"
-                  onClick={() => handleOpenActionModal()}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-                >
-                  <Plus size={15} />
-                  <span>Log Reduction Action</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Section 1: Weekly Waste Reduction Scorecard */}
-          <div className="card" style={{ marginBottom: '2rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <div>
-                <h3 style={{ fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span>Weekly Discarded Food Reduction Scorecard</span>
-                  {scorecard?.isComparable && (
-                    <span className="badge badge-demo" style={{ fontSize: '0.75rem' }}>
-                      Consecutive 7-Day Comparison
+                  {/* Quick Sort Controls */}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.82rem', color: 'var(--adm-text-secondary)', fontWeight: 600 }}>
+                      Quick Sort:
                     </span>
-                  )}
-                </h3>
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                  Evaluates actual discarded portions over consecutive, non-overlapping 7-day calendar windows.
+                    {[
+                      { field: 'discarded', label: 'Highest Discarded', defaultOrder: 'desc' },
+                      { field: 'wastePercentage', label: 'Highest Waste %', defaultOrder: 'desc' },
+                      { field: 'prepared', label: 'Quantity Prepared', defaultOrder: 'desc' },
+                      { field: 'sold', label: 'Quantity Sold', defaultOrder: 'desc' },
+                      { field: 'name', label: 'Menu Item', defaultOrder: 'asc' }
+                    ].map((s) => {
+                      const isActive = menuSortField === s.field;
+                      const arrow = isActive ? (menuSortOrder === 'desc' ? ' ↓' : ' ↑') : '';
+                      return (
+                        <button
+                          key={s.field}
+                          type="button"
+                          className={`adm-btn adm-btn-xs ${isActive ? 'adm-btn-primary' : 'adm-btn-secondary'}`}
+                          onClick={() => {
+                            if (menuSortField === s.field) {
+                              setMenuSortOrder((prev) => (prev === 'desc' ? 'asc' : 'desc'));
+                            } else {
+                              setMenuSortField(s.field);
+                              setMenuSortOrder(s.defaultOrder);
+                            }
+                          }}
+                        >
+                          {s.label}
+                          {arrow}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Menu-Wise Table */}
+                  <div className="adm-table-wrap">
+                    <table className="adm-table">
+                      <thead>
+                        <tr>
+                          <th
+                            onClick={() => {
+                              setMenuSortField('name');
+                              setMenuSortOrder(menuSortField === 'name' && menuSortOrder === 'asc' ? 'desc' : 'asc');
+                            }}
+                            style={{ cursor: 'pointer', userSelect: 'none' }}
+                          >
+                            Menu Item {menuSortField === 'name' ? (menuSortOrder === 'asc' ? '▲' : '▼') : ''}
+                          </th>
+                          <th
+                            onClick={() => {
+                              setMenuSortField('prepared');
+                              setMenuSortOrder(menuSortField === 'prepared' && menuSortOrder === 'desc' ? 'asc' : 'desc');
+                            }}
+                            style={{ cursor: 'pointer', userSelect: 'none' }}
+                          >
+                            Quantity Prepared {menuSortField === 'prepared' ? (menuSortOrder === 'desc' ? '▼' : '▲') : ''}
+                          </th>
+                          <th
+                            onClick={() => {
+                              setMenuSortField('sold');
+                              setMenuSortOrder(menuSortField === 'sold' && menuSortOrder === 'desc' ? 'asc' : 'desc');
+                            }}
+                            style={{ cursor: 'pointer', userSelect: 'none' }}
+                          >
+                            Quantity Sold {menuSortField === 'sold' ? (menuSortOrder === 'desc' ? '▼' : '▲') : ''}
+                          </th>
+                          <th
+                            onClick={() => {
+                              setMenuSortField('discarded');
+                              setMenuSortOrder(menuSortField === 'discarded' && menuSortOrder === 'desc' ? 'asc' : 'desc');
+                            }}
+                            style={{ cursor: 'pointer', userSelect: 'none' }}
+                          >
+                            Quantity Discarded {menuSortField === 'discarded' ? (menuSortOrder === 'desc' ? '▼' : '▲') : ''}
+                          </th>
+                          <th
+                            onClick={() => {
+                              setMenuSortField('wastePercentage');
+                              setMenuSortOrder(menuSortField === 'wastePercentage' && menuSortOrder === 'desc' ? 'asc' : 'desc');
+                            }}
+                            style={{ cursor: 'pointer', userSelect: 'none' }}
+                          >
+                            Food Waste Percentage {menuSortField === 'wastePercentage' ? (menuSortOrder === 'desc' ? '▼' : '▲') : ''}
+                          </th>
+                          <th>Est. Discarded Value</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sortedMenuItems.map((item) => {
+                          const isTopDiscarded = maxDiscardedQty > 0 && item.quantityDiscarded === maxDiscardedQty;
+                          const isTopWastePct =
+                            maxWastePercentage > 0 &&
+                            item.quantityPrepared > 0 &&
+                            item.foodWastePercentage !== null &&
+                            Math.abs(item.foodWastePercentage - maxWastePercentage) < 0.001;
+                          const isItemHighWaste =
+                            item.quantityPrepared > 0 &&
+                            item.foodWastePercentage !== null &&
+                            item.foodWastePercentage >= wasteThreshold;
+
+                          return (
+                            <tr
+                              key={item.id}
+                              style={{ background: isTopDiscarded ? '#FFF6F6' : undefined }}
+                            >
+                              <td style={{ fontWeight: 700 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                                  <span>{item.name}</span>
+                                  {isTopDiscarded && (
+                                    <span className="adm-badge adm-badge--error">Top Discarded</span>
+                                  )}
+                                  {isTopWastePct && (
+                                    <span className="adm-badge adm-badge--warning">Highest Waste %</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td>{item.quantityPrepared}</td>
+                              <td style={{ color: 'var(--adm-success-text)', fontWeight: 700 }}>
+                                {item.quantitySold}
+                              </td>
+                              <td
+                                style={{
+                                  color: item.quantityDiscarded > 0 ? 'var(--adm-error-text)' : 'var(--adm-text-secondary)',
+                                  fontWeight: item.quantityDiscarded > 0 ? 700 : 500
+                                }}
+                              >
+                                {item.quantityDiscarded}
+                              </td>
+                              <td>
+                                {item.quantityPrepared > 0 && item.foodWastePercentage !== null ? (
+                                  <span
+                                    className={`adm-badge ${
+                                      isItemHighWaste
+                                        ? 'adm-badge--error'
+                                        : item.foodWastePercentage > 0
+                                        ? 'adm-badge--warning'
+                                        : 'adm-badge--success'
+                                    }`}
+                                  >
+                                    {item.foodWastePercentage.toFixed(1)}%
+                                  </span>
+                                ) : (
+                                  <span className="adm-badge adm-badge--neutral">N/A</span>
+                                )}
+                              </td>
+                              <td
+                                style={{
+                                  color: item.estimatedDiscardedCost > 0 ? 'var(--adm-error-text)' : 'var(--adm-text-secondary)',
+                                  fontWeight: 600
+                                }}
+                              >
+                                {item.hasValidPrice ? `₹${item.estimatedDiscardedCost.toLocaleString()}` : 'N/A'}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot>
+                        <tr>
+                          <td>Total</td>
+                          <td>{totals.quantityPrepared}</td>
+                          <td style={{ color: 'var(--adm-success-text)' }}>{totals.quantitySold}</td>
+                          <td style={{ color: totals.quantityDiscarded > 0 ? 'var(--adm-error-text)' : 'inherit' }}>
+                            {totals.quantityDiscarded}
+                          </td>
+                          <td>
+                            {totals.quantityPrepared > 0 && totals.foodWastePercentage !== null ? (
+                              <span
+                                className={`adm-badge ${
+                                  totals.foodWastePercentage >= wasteThreshold
+                                    ? 'adm-badge--error'
+                                    : totals.foodWastePercentage > 0
+                                    ? 'adm-badge--warning'
+                                    : 'adm-badge--success'
+                                }`}
+                              >
+                                {totals.foodWastePercentage.toFixed(1)}%
+                              </span>
+                            ) : (
+                              <span className="adm-badge adm-badge--neutral">N/A</span>
+                            )}
+                          </td>
+                          <td style={{ color: totals.estimatedDiscardedCost > 0 ? 'var(--adm-error-text)' : 'inherit' }}>
+                            ₹{totals.estimatedDiscardedCost.toLocaleString()}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
                 </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ============================================================
+            TAB 2: Weekly Reduction & Accountability
+            ============================================================ */}
+        {activeTab === 'accountability' && (
+          <div className="adm-stack">
+            {/* Header & Controls */}
+            <div
+              className="adm-card"
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                gap: '1rem'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.85rem' }}>
+                <div className="adm-icon-box adm-icon-box--peach">
+                  <Target size={20} />
+                </div>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: '1.05rem' }}>
+                    Weekly Waste Reduction Scorecard &amp; Accountability
+                  </div>
+                  <div style={{ color: 'var(--adm-text-secondary)', fontSize: '0.85rem' }}>
+                    Track 7-day reduction progress, audit item disposal reasons, and manage targeted reduction actions.
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <Calendar size={15} color="#77716A" />
+                  <span style={{ fontSize: '0.82rem', color: 'var(--adm-text-secondary)', fontWeight: 600 }}>
+                    Reference End Date:
+                  </span>
+                  <input
+                    type="date"
+                    className="adm-input"
+                    style={{ width: 'auto', padding: '0.38rem 0.65rem', fontSize: '0.82rem' }}
+                    value={scorecardRefDate}
+                    onChange={(e) => setScorecardRefDate(e.target.value)}
+                  />
+                </div>
+
+                {scorecardRefDate && (
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn-secondary adm-btn-xs"
+                    onClick={() => setScorecardRefDate('')}
+                  >
+                    Reset to Current
+                  </button>
+                )}
+
+                {user?.role === 'admin' && (
+                  <button
+                    type="button"
+                    className="adm-btn adm-btn-primary adm-btn-sm"
+                    onClick={() => handleOpenActionModal()}
+                  >
+                    <Plus size={15} />
+                    <span>Log Reduction Action</span>
+                  </button>
+                )}
               </div>
             </div>
 
-            {/* Scorecard Reduction Outcome Banner */}
-            {scorecard && (
-              <div
-                style={{
-                  marginBottom: '1.5rem',
-                  padding: '1.25rem',
-                  borderRadius: 'var(--radius-md)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '1rem',
-                  background: !scorecard.isComparable
-                    ? 'rgba(245, 158, 11, 0.08)'
-                    : scorecard.reductionPercentage > 0
-                    ? 'linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(19, 29, 51, 0.9))'
-                    : scorecard.reductionPercentage < 0
-                    ? 'linear-gradient(135deg, rgba(239, 68, 68, 0.15), rgba(19, 29, 51, 0.9))'
-                    : 'rgba(16, 185, 129, 0.08)',
-                  border: `1px solid ${
-                    !scorecard.isComparable
-                      ? 'rgba(245, 158, 11, 0.3)'
-                      : scorecard.reductionPercentage > 0
-                      ? 'rgba(16, 185, 129, 0.4)'
-                      : scorecard.reductionPercentage < 0
-                      ? 'rgba(239, 68, 68, 0.4)'
-                      : 'rgba(16, 185, 129, 0.3)'
-                  }`
-                }}
-              >
-                <div style={{ flexShrink: 0 }}>
-                  {!scorecard.isComparable ? (
-                    <Info size={32} color="var(--color-accent-amber)" />
-                  ) : scorecard.reductionPercentage > 0 ? (
-                    <div style={{ background: 'rgba(16, 185, 129, 0.2)', padding: '0.75rem', borderRadius: '50%', color: 'var(--color-primary)' }}>
-                      <TrendingDown size={32} />
-                    </div>
-                  ) : scorecard.reductionPercentage < 0 ? (
-                    <div style={{ background: 'rgba(239, 68, 68, 0.2)', padding: '0.75rem', borderRadius: '50%', color: 'var(--color-accent-rose)' }}>
-                      <TrendingUp size={32} />
-                    </div>
-                  ) : (
-                    <div style={{ background: 'rgba(16, 185, 129, 0.2)', padding: '0.75rem', borderRadius: '50%', color: 'var(--color-primary)' }}>
-                      <CheckCircle2 size={32} />
-                    </div>
-                  )}
+            {/* Section 1: Weekly Waste Reduction Scorecard */}
+            <div className="adm-card">
+              <div className="adm-section-head">
+                <div>
+                  <h3 className="adm-section-title">
+                    <span>Weekly Discarded Food Reduction Scorecard</span>
+                    {scorecard?.isComparable && (
+                      <span className="adm-badge adm-badge--peach">Consecutive 7-Day Comparison</span>
+                    )}
+                  </h3>
+                  <p className="adm-section-sub">
+                    Evaluates actual discarded portions over consecutive, non-overlapping 7-day calendar windows.
+                  </p>
                 </div>
+                {accountabilityLoading && (
+                  <span className="adm-badge adm-badge--neutral">Updating...</span>
+                )}
+              </div>
 
-                <div style={{ flexGrow: 1 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', marginBottom: '0.25rem' }}>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 800 }}>
-                      {!scorecard.isComparable ? (
-                        <span style={{ color: 'var(--color-accent-amber)' }}>Baseline Comparison Incomplete</span>
-                      ) : scorecard.reductionPercentage > 0 ? (
-                        <span style={{ color: 'var(--color-primary)' }}>
-                          {scorecard.reductionPercentage}% Waste Reduction Achieved
-                        </span>
-                      ) : scorecard.reductionPercentage < 0 ? (
-                        <span style={{ color: 'var(--color-accent-rose)' }}>
-                          {Math.abs(scorecard.reductionPercentage)}% Waste Increase
-                        </span>
-                      ) : scorecard.status === 'zero_waste_maintained' ? (
-                        <span style={{ color: 'var(--color-primary)' }}>
-                          Zero Discarded Waste Sustained
-                        </span>
-                      ) : (
-                        <span style={{ color: 'var(--text-main)' }}>
-                          Discarded Waste Unchanged
+              {/* Scorecard Outcome Banner */}
+              {scorecard && (
+                <div
+                  className={`adm-alert ${
+                    !scorecard.isComparable
+                      ? 'adm-alert--warning'
+                      : scorecard.reductionPercentage < 0
+                      ? 'adm-alert--error'
+                      : 'adm-alert--success'
+                  }`}
+                  style={{ marginBottom: '1.25rem', alignItems: 'center' }}
+                >
+                  <div style={{ flexShrink: 0 }}>
+                    {!scorecard.isComparable ? (
+                      <Info size={26} />
+                    ) : scorecard.reductionPercentage > 0 ? (
+                      <TrendingDown size={26} />
+                    ) : scorecard.reductionPercentage < 0 ? (
+                      <TrendingUp size={26} />
+                    ) : (
+                      <CheckCircle2 size={26} />
+                    )}
+                  </div>
+
+                  <div style={{ flexGrow: 1 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap', marginBottom: '0.2rem' }}>
+                      <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>
+                        {!scorecard.isComparable
+                          ? 'Baseline Comparison Incomplete'
+                          : scorecard.reductionPercentage > 0
+                          ? `${scorecard.reductionPercentage}% Waste Reduction Achieved`
+                          : scorecard.reductionPercentage < 0
+                          ? `${Math.abs(scorecard.reductionPercentage)}% Waste Increase`
+                          : scorecard.status === 'zero_waste_maintained'
+                          ? 'Zero Discarded Waste Sustained'
+                          : 'Discarded Waste Unchanged'}
+                      </div>
+
+                      {scorecard.isComparable && scorecard.reductionPercentage !== null && (
+                        <span
+                          className={`adm-badge ${
+                            scorecard.reductionPercentage > 0 ? 'adm-badge--success' : 'adm-badge--error'
+                          }`}
+                        >
+                          {scorecard.reductionPercentage > 0
+                            ? `-${scorecard.differenceDiscarded} portions`
+                            : `+${Math.abs(scorecard.differenceDiscarded || 0)} portions`}
                         </span>
                       )}
                     </div>
 
-                    {scorecard.isComparable && scorecard.reductionPercentage !== null && (
-                      <span
-                        className="badge"
-                        style={{
-                          background: scorecard.reductionPercentage > 0 ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
-                          color: scorecard.reductionPercentage > 0 ? 'var(--color-primary)' : 'var(--color-accent-rose)',
-                          fontWeight: 700
-                        }}
-                      >
-                        {scorecard.reductionPercentage > 0 ? `-${scorecard.differenceDiscarded} portions` : `+${Math.abs(scorecard.differenceDiscarded || 0)} portions`}
-                      </span>
-                    )}
-                  </div>
-
-                  <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)', lineHeight: '1.5' }}>
-                    {scorecard.message}
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Side-by-Side 7-Day Comparison Grid */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '1.25rem' }}>
-              {/* Previous 7-Day Baseline Card */}
-              <div
-                style={{
-                  background: 'rgba(19, 29, 51, 0.6)',
-                  border: '1px solid rgba(148, 163, 184, 0.15)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: '1.25rem'
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#94a3b8' }}>
-                    Previous 7-Day Baseline
-                  </div>
-                  <span className="badge" style={{ background: 'rgba(148, 163, 184, 0.15)', color: '#cbd5e1', fontSize: '0.72rem' }}>
-                    {scorecard?.previousWeek?.periodLabel || 'Prior 7 Days'}
-                  </span>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.75rem', marginBottom: '1rem' }}>
-                  <div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Prepared</div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>
-                      {scorecard?.previousWeek?.totalPrepared || 0}
+                    <div className="adm-alert-body" style={{ marginTop: 0 }}>
+                      {scorecard.message}
                     </div>
                   </div>
-                  <div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Sold</div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--color-primary)' }}>
-                      {scorecard?.previousWeek?.totalSold || 0}
+                </div>
+              )}
+
+              {/* Side-by-Side 7-Day Comparison Grid */}
+              <div className="adm-grid-2">
+                <div className="adm-card adm-card--soft">
+                  <div className="adm-section-head" style={{ marginBottom: '0.85rem' }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--adm-text-secondary)' }}>
+                      Previous 7-Day Baseline
+                    </div>
+                    <span className="adm-badge adm-badge--neutral">
+                      {scorecard?.previousWeek?.periodLabel || 'Prior 7 Days'}
+                    </span>
+                  </div>
+
+                  <div className="adm-grid-2" style={{ gap: '0.75rem', marginBottom: '0.9rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--adm-text-secondary)' }}>Prepared</div>
+                      <div style={{ fontSize: '1.2rem', fontWeight: 800 }}>
+                        {scorecard?.previousWeek?.totalPrepared || 0}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--adm-text-secondary)' }}>Sold</div>
+                      <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--adm-success-text)' }}>
+                        {scorecard?.previousWeek?.totalSold || 0}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="adm-highlight-box adm-highlight-box--error">
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--adm-error-text)', fontWeight: 600 }}>
+                        Actual Discarded Food
+                      </div>
+                      <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--adm-error-text)' }}>
+                        {scorecard?.previousWeek?.totalDiscarded || 0}{' '}
+                        <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>portions</span>
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--adm-text-secondary)' }}>Waste Rate</div>
+                      <div style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--adm-error-text)' }}>
+                        {scorecard?.previousWeek?.discardedWasteRate || 0}%
+                      </div>
                     </div>
                   </div>
                 </div>
 
-                <div
-                  style={{
-                    background: 'rgba(239, 68, 68, 0.08)',
-                    border: '1px solid rgba(239, 68, 68, 0.2)',
-                    borderRadius: 'var(--radius-sm)',
-                    padding: '0.75rem',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center'
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--color-accent-rose)', fontWeight: 600 }}>
-                      Actual Discarded Food
+                <div className="adm-card adm-card--soft" style={{ borderColor: '#F3C49A' }}>
+                  <div className="adm-section-head" style={{ marginBottom: '0.85rem' }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.95rem', color: '#9A4D0D' }}>
+                      Current 7-Day Period
                     </div>
-                    <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-accent-rose)' }}>
-                      {scorecard?.previousWeek?.totalDiscarded || 0} <span style={{ fontSize: '0.85rem' }}>portions</span>
-                    </div>
+                    <span className="adm-badge adm-badge--peach">
+                      {scorecard?.currentWeek?.periodLabel || 'Current 7 Days'}
+                    </span>
                   </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Waste Rate</div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--color-accent-rose)' }}>
-                      {scorecard?.previousWeek?.discardedWasteRate || 0}%
-                    </div>
-                  </div>
-                </div>
-              </div>
 
-              {/* Current 7-Day Performance Card */}
-              <div
-                style={{
-                  background: 'rgba(19, 29, 51, 0.6)',
-                  border: '1px solid rgba(16, 185, 129, 0.3)',
-                  borderRadius: 'var(--radius-md)',
-                  padding: '1.25rem'
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--color-primary)' }}>
-                    Current 7-Day Period
-                  </div>
-                  <span className="badge badge-student" style={{ fontSize: '0.72rem' }}>
-                    {scorecard?.currentWeek?.periodLabel || 'Current 7 Days'}
-                  </span>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.75rem', marginBottom: '1rem' }}>
-                  <div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Prepared</div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>
-                      {scorecard?.currentWeek?.totalPrepared || 0}
+                  <div className="adm-grid-2" style={{ gap: '0.75rem', marginBottom: '0.9rem' }}>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--adm-text-secondary)' }}>Prepared</div>
+                      <div style={{ fontSize: '1.2rem', fontWeight: 800 }}>
+                        {scorecard?.currentWeek?.totalPrepared || 0}
+                      </div>
+                    </div>
+                    <div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--adm-text-secondary)' }}>Sold</div>
+                      <div style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--adm-success-text)' }}>
+                        {scorecard?.currentWeek?.totalSold || 0}
+                      </div>
                     </div>
                   </div>
-                  <div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Sold</div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 700, color: 'var(--color-primary)' }}>
-                      {scorecard?.currentWeek?.totalSold || 0}
-                    </div>
-                  </div>
-                </div>
 
-                <div
-                  style={{
-                    background: (scorecard?.currentWeek?.discardedWasteRate || 0) <= (scorecard?.previousWeek?.discardedWasteRate || 0)
-                      ? 'rgba(16, 185, 129, 0.08)'
-                      : 'rgba(239, 68, 68, 0.08)',
-                    border: `1px solid ${
+                  <div
+                    className={`adm-highlight-box ${
                       (scorecard?.currentWeek?.discardedWasteRate || 0) <= (scorecard?.previousWeek?.discardedWasteRate || 0)
-                        ? 'rgba(16, 185, 129, 0.25)'
-                        : 'rgba(239, 68, 68, 0.25)'
-                    }`,
-                    borderRadius: 'var(--radius-sm)',
-                    padding: '0.75rem',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center'
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-main)', fontWeight: 600 }}>
-                      Actual Discarded Food
-                    </div>
-                    <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--color-accent-rose)' }}>
-                      {scorecard?.currentWeek?.totalDiscarded || 0} <span style={{ fontSize: '0.85rem' }}>portions</span>
-                    </div>
-                  </div>
-                  <div style={{ textAlign: 'right' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Waste Rate</div>
-                    <div style={{ fontSize: '1.2rem', fontWeight: 700 }}>
-                      {scorecard?.currentWeek?.discardedWasteRate || 0}%
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2: Item-Wise Waste Accountability Table */}
-          <div className="card" style={{ marginBottom: '2rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <div>
-                <h3 style={{ fontSize: '1.2rem' }}>Menu Item Waste Accountability & Disposal Reasons</h3>
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                  Audits recurring food discard patterns and recorded disposal causes to support kitchen accountability.
-                </div>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Analysis Window:</span>
-                {[7, 14, 30].map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    className={`btn btn-sm ${accountabilityDays === d ? 'btn-primary' : 'btn-secondary'}`}
-                    style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
-                    onClick={() => setAccountabilityDays(d)}
+                        ? 'adm-alert--success'
+                        : 'adm-highlight-box--error'
+                    }`}
                   >
-                    {d}d
-                  </button>
-                ))}
+                    <div>
+                      <div style={{ fontSize: '0.75rem', fontWeight: 600 }}>Actual Discarded Food</div>
+                      <div style={{ fontSize: '1.35rem', fontWeight: 800 }}>
+                        {scorecard?.currentWeek?.totalDiscarded || 0}{' '}
+                        <span style={{ fontSize: '0.82rem', fontWeight: 600 }}>portions</span>
+                      </div>
+                    </div>
+                    <div style={{ textAlign: 'right' }}>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--adm-text-secondary)' }}>Waste Rate</div>
+                      <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>
+                        {scorecard?.currentWeek?.discardedWasteRate || 0}%
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
 
-            {accountabilityItems.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-muted)' }}>
-                No food records found within the selected {accountabilityDays}-day window.
-              </div>
-            ) : (
-              <div className="table-responsive">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Food Item</th>
-                      <th>Category</th>
-                      <th>Prepared</th>
-                      <th>Sold</th>
-                      <th>Actual Discarded</th>
-                      <th>Discard Rate</th>
-                      <th>Recorded Disposal Reasons</th>
-                      <th>Accountability Status</th>
-                      <th>Rule-Based Recommendation</th>
-                      {user?.role === 'admin' && <th>Action</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {accountabilityItems.map((item) => {
-                      const isHighWaste = item.accountabilityStatus === 'HIGH_WASTE';
-                      const isSurplus = item.accountabilityStatus === 'MODERATE_SURPLUS';
+            {/* Section 2: Item-Wise Waste Accountability Table */}
+            <div className="adm-card">
+              <div className="adm-section-head">
+                <div>
+                  <h3 className="adm-section-title">Menu Item Waste Accountability &amp; Disposal Reasons</h3>
+                  <p className="adm-section-sub">
+                    Audits recurring food discard patterns and recorded disposal causes to support kitchen accountability.
+                  </p>
+                </div>
 
-                      return (
-                        <tr key={item.foodItemId}>
-                          <td style={{ fontWeight: 600 }}>{item.foodItemName}</td>
-                          <td>
-                            <span className="badge badge-faculty">{item.category}</span>
-                          </td>
-                          <td>{item.totalPrepared}</td>
-                          <td style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{item.totalSold}</td>
-                          <td style={{ color: item.totalDiscarded > 0 ? 'var(--color-accent-rose)' : 'var(--text-dim)', fontWeight: 700 }}>
-                            {item.totalDiscarded} portions
-                          </td>
-                          <td>
-                            <span
-                              className="badge"
-                              style={{
-                                background: isHighWaste ? 'rgba(239, 68, 68, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                                color: isHighWaste ? 'var(--color-accent-rose)' : 'var(--color-accent-emerald)',
-                                fontWeight: 700
-                              }}
-                            >
-                              {item.discardedWasteRate}%
-                            </span>
-                          </td>
-                          <td>
-                            {item.disposalReasons && item.disposalReasons.length > 0 ? (
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
-                                {item.disposalReasons.map((dr, idx) => (
-                                  <span
-                                    key={idx}
-                                    className="badge"
-                                    style={{
-                                      background: 'rgba(244, 63, 94, 0.1)',
-                                      color: 'var(--color-accent-rose)',
-                                      fontSize: '0.72rem'
-                                    }}
-                                  >
-                                    {dr.reason} ×{dr.count}
-                                  </span>
-                                ))}
-                              </div>
-                            ) : (
-                              <span style={{ color: 'var(--text-dim)', fontSize: '0.8rem' }}>None logged</span>
-                            )}
-                          </td>
-                          <td>
-                            <span
-                              className="badge"
-                              style={{
-                                background: isHighWaste
-                                  ? 'rgba(239, 68, 68, 0.15)'
-                                  : isSurplus
-                                  ? 'rgba(245, 158, 11, 0.15)'
-                                  : 'rgba(16, 185, 129, 0.15)',
-                                color: isHighWaste
-                                  ? 'var(--color-accent-rose)'
-                                  : isSurplus
-                                  ? 'var(--color-accent-amber)'
-                                  : 'var(--color-accent-emerald)',
-                                fontWeight: 700
-                              }}
-                            >
-                              {item.accountabilityStatus.replace('_', ' ')}
-                            </span>
-                          </td>
-                          <td style={{ fontSize: '0.82rem', maxWidth: '280px', lineHeight: '1.4' }}>
-                            {item.recommendation}
-                          </td>
-                          {user?.role === 'admin' && (
-                            <td>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem', whiteSpace: 'nowrap' }}
-                                onClick={() => handleOpenActionModal(item)}
-                              >
-                                + Target Action
-                              </button>
-                            </td>
-                          )}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Section 3: Waste Reduction Action Tracker */}
-          <div className="card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem', flexWrap: 'wrap', gap: '0.5rem' }}>
-              <div>
-                <h3 style={{ fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <span>Waste Reduction Action Tracker</span>
-                  <span className="badge badge-admin">{wasteActions.length} Actions</span>
-                </h3>
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                  Manage targeted preparation adjustments and measure post-action waste reduction impact.
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--adm-text-secondary)', fontWeight: 600 }}>
+                    Analysis Window:
+                  </span>
+                  {[7, 14, 30].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`adm-btn adm-btn-xs ${accountabilityDays === d ? 'adm-btn-primary' : 'adm-btn-secondary'}`}
+                      onClick={() => setAccountabilityDays(d)}
+                    >
+                      {d}d
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-                <div style={{ display: 'flex', gap: '0.25rem' }}>
+              {accountabilityItems.length === 0 ? (
+                <div className="adm-empty">
+                  No food records found within the selected {accountabilityDays}-day window.
+                </div>
+              ) : (
+                <div className="adm-table-wrap">
+                  <table className="adm-table">
+                    <thead>
+                      <tr>
+                        <th>Food Item</th>
+                        <th>Category</th>
+                        <th>Prepared</th>
+                        <th>Sold</th>
+                        <th>Actual Discarded</th>
+                        <th>Discard Rate</th>
+                        <th>Recorded Disposal Reasons</th>
+                        <th>Accountability Status</th>
+                        <th>Rule-Based Recommendation</th>
+                        {user?.role === 'admin' && <th>Action</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {accountabilityItems.map((item) => {
+                        const isItemHighWaste = item.accountabilityStatus === 'HIGH_WASTE';
+                        const isSurplus = item.accountabilityStatus === 'MODERATE_SURPLUS';
+
+                        return (
+                          <tr key={item.foodItemId}>
+                            <td style={{ fontWeight: 700 }}>{item.foodItemName}</td>
+                            <td>
+                              <span className="adm-badge adm-badge--peach">{item.category}</span>
+                            </td>
+                            <td>{item.totalPrepared}</td>
+                            <td style={{ color: 'var(--adm-success-text)', fontWeight: 700 }}>
+                              {item.totalSold}
+                            </td>
+                            <td
+                              style={{
+                                color: item.totalDiscarded > 0 ? 'var(--adm-error-text)' : 'var(--adm-text-secondary)',
+                                fontWeight: 700
+                              }}
+                            >
+                              {item.totalDiscarded} portions
+                            </td>
+                            <td>
+                              <span className={`adm-badge ${isItemHighWaste ? 'adm-badge--error' : 'adm-badge--success'}`}>
+                                {item.discardedWasteRate}%
+                              </span>
+                            </td>
+                            <td>
+                              {item.disposalReasons && item.disposalReasons.length > 0 ? (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
+                                  {item.disposalReasons.map((dr, idx) => (
+                                    <span key={idx} className="adm-badge adm-badge--error">
+                                      {dr.reason} ×{dr.count}
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <span style={{ color: 'var(--adm-text-secondary)', fontSize: '0.8rem' }}>
+                                  None logged
+                                </span>
+                              )}
+                            </td>
+                            <td>
+                              <span
+                                className={`adm-badge ${
+                                  isItemHighWaste
+                                    ? 'adm-badge--error'
+                                    : isSurplus
+                                    ? 'adm-badge--warning'
+                                    : 'adm-badge--success'
+                                }`}
+                              >
+                                {item.accountabilityStatus.replace('_', ' ')}
+                              </span>
+                            </td>
+                            <td style={{ fontSize: '0.82rem', maxWidth: '280px', lineHeight: 1.4 }}>
+                              {item.recommendation}
+                            </td>
+                            {user?.role === 'admin' && (
+                              <td>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn-soft adm-btn-xs"
+                                  onClick={() => handleOpenActionModal(item)}
+                                >
+                                  + Target Action
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            {/* Section 3: Waste Reduction Action Tracker */}
+            <div className="adm-card">
+              <div className="adm-section-head">
+                <div>
+                  <h3 className="adm-section-title">
+                    <span>Waste Reduction Action Tracker</span>
+                    <span className="adm-badge adm-badge--peach">{wasteActions.length} Actions</span>
+                  </h3>
+                  <p className="adm-section-sub">
+                    Manage targeted preparation adjustments and measure post-action waste reduction impact.
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', flexWrap: 'wrap' }}>
                   {['', 'Pending', 'In Progress', 'Completed'].map((st) => (
                     <button
                       key={st}
                       type="button"
-                      className={`btn btn-sm ${actionStatusFilter === st ? 'btn-primary' : 'btn-secondary'}`}
-                      style={{ fontSize: '0.75rem', padding: '0.25rem 0.5rem' }}
+                      className={`adm-btn adm-btn-xs ${actionStatusFilter === st ? 'adm-btn-primary' : 'adm-btn-secondary'}`}
                       onClick={() => setActionStatusFilter(st)}
                     >
                       {st || 'All Actions'}
                     </button>
                   ))}
-                </div>
 
-                {user?.role === 'admin' && (
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => handleOpenActionModal()}
-                    style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}
-                  >
-                    <Plus size={15} />
-                    <span>Log Action</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {wasteActions.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '2.5rem', color: 'var(--text-muted)' }}>
-                No waste reduction actions logged yet.
-                {user?.role === 'admin' && (
-                  <div style={{ marginTop: '0.75rem' }}>
+                  {user?.role === 'admin' && (
                     <button
                       type="button"
-                      className="btn btn-secondary btn-sm"
+                      className="adm-btn adm-btn-primary adm-btn-sm"
                       onClick={() => handleOpenActionModal()}
                     >
-                      Create First Reduction Action
+                      <Plus size={14} />
+                      <span>Log Action</span>
                     </button>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1.25rem' }}>
-                {wasteActions.map((act) => {
-                  const isCompleted = act.status === 'Completed';
-                  const isInProgress = act.status === 'In Progress';
-                  const impact = act.impactAnalysis?.impact || 'pending_data';
 
-                  return (
-                    <div
-                      key={act._id}
-                      style={{
-                        background: 'rgba(19, 29, 51, 0.7)',
-                        border: `1px solid ${
-                          impact === 'improved'
-                            ? 'rgba(16, 185, 129, 0.35)'
-                            : isCompleted
-                            ? 'rgba(59, 130, 246, 0.3)'
-                            : 'rgba(148, 163, 184, 0.18)'
-                        }`,
-                        borderRadius: 'var(--radius-md)',
-                        padding: '1.25rem',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between'
-                      }}
-                    >
-                      <div>
-                        {/* Status & Type Bar */}
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.6rem' }}>
-                          <span
-                            className="badge"
-                            style={{
-                              background: isCompleted
-                                ? 'rgba(16, 185, 129, 0.15)'
-                                : isInProgress
-                                ? 'rgba(59, 130, 246, 0.15)'
-                                : 'rgba(245, 158, 11, 0.15)',
-                              color: isCompleted
-                                ? 'var(--color-accent-emerald)'
-                                : isInProgress
-                                ? '#60a5fa'
-                                : 'var(--color-accent-amber)',
-                              fontWeight: 700
-                            }}
-                          >
-                            {act.status}
-                          </span>
+              {wasteActions.length === 0 ? (
+                <div className="adm-empty">
+                  <div>No waste reduction actions logged yet.</div>
+                  {user?.role === 'admin' && (
+                    <div style={{ marginTop: '0.75rem' }}>
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn-soft adm-btn-sm"
+                        onClick={() => handleOpenActionModal()}
+                      >
+                        Create First Reduction Action
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="adm-actions-grid">
+                  {wasteActions.map((act) => {
+                    const isCompleted = act.status === 'Completed';
+                    const isInProgress = act.status === 'In Progress';
+                    const impact = act.impactAnalysis?.impact || 'pending_data';
 
-                          <span className="badge badge-demo" style={{ fontSize: '0.7rem' }}>
-                            {act.actionType} • {act.targetServingPeriod}
-                          </span>
-                        </div>
-
-                        {/* Title */}
-                        <h4 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '0.35rem', color: 'var(--text-main)' }}>
-                          {act.actionTitle}
-                        </h4>
-
-                        {/* Food Item */}
-                        <div style={{ fontSize: '0.82rem', color: 'var(--color-primary)', fontWeight: 600, marginBottom: '0.6rem' }}>
-                          {act.foodItem?.name || 'All Menu Items'} ({act.foodItem?.category || 'General'})
-                        </div>
-
-                        {/* Metrics Bar */}
-                        <div
-                          style={{
-                            background: 'rgba(0, 0, 0, 0.25)',
-                            padding: '0.6rem 0.75rem',
-                            borderRadius: 'var(--radius-sm)',
-                            fontSize: '0.78rem',
-                            display: 'grid',
-                            gridTemplateColumns: 'repeat(2, 1fr)',
-                            gap: '0.5rem',
-                            marginBottom: '0.75rem'
-                          }}
-                        >
-                          <div>
-                            <span style={{ color: 'var(--text-muted)' }}>Baseline Discard: </span>
-                            <strong>~{act.baselineDiscardedPortions} portions</strong>
-                          </div>
-                          <div>
-                            <span style={{ color: 'var(--text-muted)' }}>Target Reduction: </span>
-                            <strong>{act.targetReductionPercentage}%</strong>
-                          </div>
-                        </div>
-
-                        {/* Planned Action Details */}
-                        {act.plannedActionDetails && (
-                          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.75rem', lineHeight: '1.4' }}>
-                            {act.plannedActionDetails}
-                          </div>
-                        )}
-
-                        {/* Resolution Notes */}
-                        {act.resolutionNotes && (
-                          <div style={{ fontSize: '0.78rem', color: 'var(--color-accent-emerald)', marginBottom: '0.75rem', fontStyle: 'italic' }}>
-                            Resolution: {act.resolutionNotes}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Post-Action Impact Banner */}
-                      <div style={{ marginTop: '0.75rem', borderTop: '1px solid rgba(148, 163, 184, 0.1)', paddingTop: '0.75rem' }}>
-                        <div
-                          style={{
-                            padding: '0.5rem 0.75rem',
-                            borderRadius: 'var(--radius-sm)',
-                            fontSize: '0.78rem',
-                            background: impact === 'improved'
-                              ? 'rgba(16, 185, 129, 0.12)'
-                              : impact === 'no_improvement'
-                              ? 'rgba(245, 158, 11, 0.1)'
-                              : 'rgba(148, 163, 184, 0.08)',
-                            color: impact === 'improved'
-                              ? 'var(--color-accent-emerald)'
-                              : impact === 'no_improvement'
-                              ? 'var(--color-accent-amber)'
-                              : 'var(--text-dim)',
-                            marginBottom: '0.75rem',
-                            lineHeight: '1.4'
-                          }}
-                        >
-                          <strong>Post-Action Impact: </strong>
-                          {act.impactAnalysis?.improvementNote}
-                        </div>
-
-                        {/* Admin Action Controls vs Staff Read-Only Info */}
-                        {user?.role === 'admin' ? (
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                            <select
-                              className="form-select"
-                              style={{ width: 'auto', padding: '0.2rem 0.5rem', fontSize: '0.75rem' }}
-                              value={act.status}
-                              onChange={(e) => handleQuickStatusChange(act._id, e.target.value)}
+                    return (
+                      <div
+                        key={act._id}
+                        className="adm-card adm-card--soft"
+                        style={{
+                          display: 'flex',
+                          flexDirection: 'column',
+                          justifyContent: 'space-between',
+                          borderColor:
+                            impact === 'improved'
+                              ? 'var(--adm-success-border)'
+                              : 'var(--adm-border)'
+                        }}
+                      >
+                        <div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.6rem' }}>
+                            <span
+                              className={`adm-badge ${
+                                isCompleted
+                                  ? 'adm-badge--success'
+                                  : isInProgress
+                                  ? 'adm-badge--peach'
+                                  : 'adm-badge--warning'
+                              }`}
                             >
-                              <option value="Pending">Pending</option>
-                              <option value="In Progress">In Progress</option>
-                              <option value="Completed">Completed</option>
-                            </select>
+                              {act.status}
+                            </span>
 
-                            <div style={{ display: 'flex', gap: '0.4rem' }}>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
-                                onClick={() => handleOpenActionModal(null, act)}
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                className="btn btn-secondary btn-sm"
-                                style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem', color: 'var(--color-accent-rose)' }}
-                                onClick={() => handleDeleteAction(act._id)}
-                              >
-                                <Trash2 size={13} />
-                              </button>
+                            <span className="adm-badge adm-badge--neutral">
+                              {act.actionType} • {act.targetServingPeriod}
+                            </span>
+                          </div>
+
+                          <h4 style={{ fontSize: '1rem', fontWeight: 700, marginBottom: '0.3rem' }}>
+                            {act.actionTitle}
+                          </h4>
+
+                          <div style={{ fontSize: '0.82rem', color: '#9A4D0D', fontWeight: 700, marginBottom: '0.6rem' }}>
+                            {act.foodItem?.name || 'All Menu Items'} ({act.foodItem?.category || 'General'})
+                          </div>
+
+                          <div className="adm-subpanel adm-grid-2" style={{ gap: '0.5rem', fontSize: '0.78rem', marginBottom: '0.7rem', background: '#FFFFFF' }}>
+                            <div>
+                              <span style={{ color: 'var(--adm-text-secondary)' }}>Baseline Discard: </span>
+                              <strong>~{act.baselineDiscardedPortions} portions</strong>
+                            </div>
+                            <div>
+                              <span style={{ color: 'var(--adm-text-secondary)' }}>Target Reduction: </span>
+                              <strong>{act.targetReductionPercentage}%</strong>
                             </div>
                           </div>
-                        ) : (
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                            <span>Target Period: <strong style={{ color: 'var(--text-main)' }}>{act.targetServingPeriod}</strong></span>
-                            <span>Assigned Goal: <strong style={{ color: 'var(--color-accent-emerald)' }}>-{act.targetReductionPercentage}% Discard</strong></span>
+
+                          {act.plannedActionDetails && (
+                            <div style={{ fontSize: '0.82rem', color: 'var(--adm-text-secondary)', marginBottom: '0.65rem', lineHeight: 1.45 }}>
+                              {act.plannedActionDetails}
+                            </div>
+                          )}
+
+                          {act.resolutionNotes && (
+                            <div style={{ fontSize: '0.79rem', color: 'var(--adm-success-text)', marginBottom: '0.65rem', fontStyle: 'italic' }}>
+                              Resolution: {act.resolutionNotes}
+                            </div>
+                          )}
+                        </div>
+
+                        <div style={{ marginTop: '0.65rem', borderTop: '1px solid var(--adm-border)', paddingTop: '0.75rem' }}>
+                          <div
+                            className={`adm-alert ${
+                              impact === 'improved'
+                                ? 'adm-alert--success'
+                                : impact === 'no_improvement'
+                                ? 'adm-alert--warning'
+                                : 'adm-alert--info'
+                            }`}
+                            style={{ padding: '0.55rem 0.75rem', fontSize: '0.78rem', marginBottom: '0.7rem' }}
+                          >
+                            <div>
+                              <strong>Post-Action Impact: </strong>
+                              {act.impactAnalysis?.improvementNote}
+                            </div>
                           </div>
-                        )}
+
+                          {user?.role === 'admin' ? (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                              <select
+                                className="adm-select"
+                                style={{ width: 'auto', padding: '0.25rem 0.55rem', fontSize: '0.78rem' }}
+                                value={act.status}
+                                onChange={(e) => handleQuickStatusChange(act._id, e.target.value)}
+                              >
+                                <option value="Pending">Pending</option>
+                                <option value="In Progress">In Progress</option>
+                                <option value="Completed">Completed</option>
+                              </select>
+
+                              <div style={{ display: 'flex', gap: '0.4rem' }}>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn-secondary adm-btn-xs"
+                                  onClick={() => handleOpenActionModal(null, act)}
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  className="adm-btn adm-btn-danger adm-btn-xs"
+                                  onClick={() => handleDeleteAction(act._id)}
+                                >
+                                  <Trash2 size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          ) : (
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.78rem', color: 'var(--adm-text-secondary)' }}>
+                              <span>Target Period: <strong style={{ color: 'var(--adm-text)' }}>{act.targetServingPeriod}</strong></span>
+                              <span>Assigned Goal: <strong style={{ color: 'var(--adm-success-text)' }}>-{act.targetReductionPercentage}% Discard</strong></span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Waste Action Modal (Admin Only) */}
+            {showActionModal && (
+              <div className="adm-modal-backdrop" role="dialog" aria-modal="true">
+                <div className="adm-modal">
+                  <div className="adm-section-head" style={{ marginBottom: '1.1rem' }}>
+                    <h3 className="adm-section-title">
+                      <Target size={19} color="#E98A35" />
+                      <span>{editingActionId ? 'Edit Waste Reduction Action' : 'Log Waste Reduction Action'}</span>
+                    </h3>
+                    <button
+                      type="button"
+                      className="adm-btn adm-btn-secondary adm-btn-xs"
+                      onClick={() => setShowActionModal(false)}
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  {actionMsg && <div className="adm-alert adm-alert--success" style={{ marginBottom: '1rem' }}>{actionMsg}</div>}
+                  {actionError && <div className="adm-alert adm-alert--error" style={{ marginBottom: '1rem' }}>{actionError}</div>}
+
+                  <form onSubmit={handleSaveAction}>
+                    <div className="adm-form-group">
+                      <label className="adm-label">Target Menu Item *</label>
+                      <select
+                        className="adm-select"
+                        value={actionForm.foodItem}
+                        onChange={(e) => setActionForm({ ...actionForm, foodItem: e.target.value })}
+                        required
+                      >
+                        <option value="">Select food item...</option>
+                        {foodItemsList.map((fi) => (
+                          <option key={fi._id} value={fi._id}>
+                            {fi.name} ({fi.category}) - ₹{fi.price}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="adm-form-group">
+                      <label className="adm-label">Action Title *</label>
+                      <input
+                        type="text"
+                        className="adm-input"
+                        placeholder="e.g. Reduce Lunch portion preparation by 15 portions"
+                        value={actionForm.actionTitle}
+                        onChange={(e) => setActionForm({ ...actionForm, actionTitle: e.target.value })}
+                        required
+                      />
+                    </div>
+
+                    <div className="adm-grid-2" style={{ gap: '0.9rem' }}>
+                      <div className="adm-form-group">
+                        <label className="adm-label">Action Strategy</label>
+                        <select
+                          className="adm-select"
+                          value={actionForm.actionType}
+                          onChange={(e) => setActionForm({ ...actionForm, actionType: e.target.value })}
+                        >
+                          <option value="Reduce Preparation">Reduce Preparation</option>
+                          <option value="Adjust Batch Timing">Adjust Batch Timing</option>
+                          <option value="Portion Size Review">Portion Size Review</option>
+                          <option value="Improve Storage & Reuse">Improve Storage &amp; Reuse</option>
+                          <option value="Other">Other</option>
+                        </select>
+                      </div>
+
+                      <div className="adm-form-group">
+                        <label className="adm-label">Serving Period</label>
+                        <select
+                          className="adm-select"
+                          value={actionForm.targetServingPeriod}
+                          onChange={(e) => setActionForm({ ...actionForm, targetServingPeriod: e.target.value })}
+                        >
+                          <option value="All-Day">All-Day</option>
+                          <option value="Breakfast">Breakfast</option>
+                          <option value="Lunch">Lunch</option>
+                          <option value="Snacks">Snacks</option>
+                          <option value="Dinner">Dinner</option>
+                        </select>
                       </div>
                     </div>
-                  );
-                })}
+
+                    <div className="adm-grid-2" style={{ gap: '0.9rem' }}>
+                      <div className="adm-form-group">
+                        <label className="adm-label">Target Reduction (%)</label>
+                        <input
+                          type="number"
+                          min="1"
+                          max="100"
+                          className="adm-input"
+                          value={actionForm.targetReductionPercentage}
+                          onChange={(e) =>
+                            setActionForm({
+                              ...actionForm,
+                              targetReductionPercentage: parseInt(e.target.value, 10) || 20
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div className="adm-form-group">
+                        <label className="adm-label">Status</label>
+                        <select
+                          className="adm-select"
+                          value={actionForm.status}
+                          onChange={(e) => setActionForm({ ...actionForm, status: e.target.value })}
+                        >
+                          <option value="Pending">Pending</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Completed">Completed</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="adm-form-group">
+                      <label className="adm-label">Planned Kitchen Details / Instructions</label>
+                      <textarea
+                        className="adm-textarea"
+                        rows={2}
+                        placeholder="e.g. Cap initial batch at 80 portions. Prepare supplemental 15-portion batch only if sold out by 1:15 PM."
+                        value={actionForm.plannedActionDetails}
+                        onChange={(e) => setActionForm({ ...actionForm, plannedActionDetails: e.target.value })}
+                      />
+                    </div>
+
+                    {actionForm.status === 'Completed' && (
+                      <div className="adm-form-group">
+                        <label className="adm-label">Resolution / Outcome Notes</label>
+                        <textarea
+                          className="adm-textarea"
+                          rows={2}
+                          placeholder="e.g. Batch size reduced successfully; zero discarded portions recorded over 5 days."
+                          value={actionForm.resolutionNotes}
+                          onChange={(e) => setActionForm({ ...actionForm, resolutionNotes: e.target.value })}
+                        />
+                      </div>
+                    )}
+
+                    <div style={{ display: 'flex', gap: '0.65rem', justifyContent: 'flex-end', marginTop: '1rem' }}>
+                      <button
+                        type="button"
+                        className="adm-btn adm-btn-secondary"
+                        onClick={() => setShowActionModal(false)}
+                      >
+                        Cancel
+                      </button>
+                      <button type="submit" className="adm-btn adm-btn-primary">
+                        {editingActionId ? 'Save Changes' : 'Create Reduction Action'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
               </div>
             )}
           </div>
+        )}
 
-          {/* Waste Action Modal (Admin Only) */}
-          {showActionModal && (
-            <div
-              style={{
-                position: 'fixed',
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                background: 'rgba(0, 0, 0, 0.75)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                zIndex: 9999,
-                padding: '1rem'
-              }}
-            >
-              <div
-                className="card"
-                style={{
-                  width: '100%',
-                  maxWidth: '540px',
-                  maxHeight: '90vh',
-                  overflowY: 'auto'
-                }}
-              >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-                  <h3 style={{ fontSize: '1.2rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Target size={20} color="var(--color-primary)" />
-                    <span>{editingActionId ? 'Edit Waste Reduction Action' : 'Log Waste Reduction Action'}</span>
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setShowActionModal(false)}
-                    style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer' }}
-                  >
-                    <X size={20} />
-                  </button>
+        {/* ============================================================
+            TAB 3: User & Staff Management (Admin Only)
+            ============================================================ */}
+        {activeTab === 'users' && user?.role === 'admin' && (
+          <div className="adm-users-grid">
+            {/* Create Staff / Admin Form */}
+            <div className="adm-card">
+              <div className="adm-section-head">
+                <h2 className="adm-section-title">
+                  <ShieldCheck size={19} color="#E98A35" />
+                  <span>Provision User Account</span>
+                </h2>
+              </div>
+
+              {userMsg && (
+                <div className="adm-alert adm-alert--info" style={{ marginBottom: '1rem' }}>
+                  <span>{userMsg}</span>
+                </div>
+              )}
+
+              <form onSubmit={handleCreateUser}>
+                <div className="adm-form-group">
+                  <label className="adm-label">Full Name</label>
+                  <input
+                    type="text"
+                    className="adm-input"
+                    placeholder="e.g. Master Chef"
+                    value={newUserName}
+                    onChange={(e) => setNewUserName(e.target.value)}
+                    required
+                  />
                 </div>
 
-                {actionMsg && <div className="alert alert-success" style={{ marginBottom: '1rem' }}>{actionMsg}</div>}
-                {actionError && <div className="alert alert-danger" style={{ marginBottom: '1rem' }}>{actionError}</div>}
+                <div className="adm-form-group">
+                  <label className="adm-label">Email Address</label>
+                  <input
+                    type="email"
+                    className="adm-input"
+                    placeholder="e.g. chef@campus.edu"
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
+                    required
+                  />
+                </div>
 
-                <form onSubmit={handleSaveAction}>
-                  <div className="form-group">
-                    <label className="form-label">Target Menu Item *</label>
-                    <select
-                      className="form-select"
-                      value={actionForm.foodItem}
-                      onChange={(e) => setActionForm({ ...actionForm, foodItem: e.target.value })}
-                      required
-                    >
-                      <option value="">Select food item...</option>
-                      {foodItemsList.map((fi) => (
-                        <option key={fi._id} value={fi._id}>
-                          {fi.name} ({fi.category}) - ₹{fi.price}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                <div className="adm-form-group">
+                  <label className="adm-label">Password</label>
+                  <input
+                    type="password"
+                    className="adm-input"
+                    placeholder="Temporary password (min 6 chars)"
+                    value={newUserPassword}
+                    onChange={(e) => setNewUserPassword(e.target.value)}
+                    required
+                  />
+                </div>
 
-                  <div className="form-group">
-                    <label className="form-label">Action Title *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      placeholder="e.g. Reduce Lunch portion preparation by 15 portions"
-                      value={actionForm.actionTitle}
-                      onChange={(e) => setActionForm({ ...actionForm, actionTitle: e.target.value })}
-                      required
-                    />
-                  </div>
+                <div className="adm-form-group">
+                  <label className="adm-label">Assigned Role</label>
+                  <select
+                    className="adm-select"
+                    value={newUserRole}
+                    onChange={(e) => setNewUserRole(e.target.value)}
+                  >
+                    <option value="staff">Canteen Staff</option>
+                    <option value="admin">Administrator</option>
+                    <option value="faculty">Faculty</option>
+                    <option value="student">Student</option>
+                  </select>
+                </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                    <div className="form-group">
-                      <label className="form-label">Action Strategy</label>
-                      <select
-                        className="form-select"
-                        value={actionForm.actionType}
-                        onChange={(e) => setActionForm({ ...actionForm, actionType: e.target.value })}
-                      >
-                        <option value="Reduce Preparation">Reduce Preparation</option>
-                        <option value="Adjust Batch Timing">Adjust Batch Timing</option>
-                        <option value="Portion Size Review">Portion Size Review</option>
-                        <option value="Improve Storage & Reuse">Improve Storage & Reuse</option>
-                        <option value="Other">Other</option>
-                      </select>
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Serving Period</label>
-                      <select
-                        className="form-select"
-                        value={actionForm.targetServingPeriod}
-                        onChange={(e) => setActionForm({ ...actionForm, targetServingPeriod: e.target.value })}
-                      >
-                        <option value="All-Day">All-Day</option>
-                        <option value="Breakfast">Breakfast</option>
-                        <option value="Lunch">Lunch</option>
-                        <option value="Snacks">Snacks</option>
-                        <option value="Dinner">Dinner</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
-                    <div className="form-group">
-                      <label className="form-label">Target Reduction (%)</label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="100"
-                        className="form-input"
-                        value={actionForm.targetReductionPercentage}
-                        onChange={(e) => setActionForm({ ...actionForm, targetReductionPercentage: parseInt(e.target.value, 10) || 20 })}
-                      />
-                    </div>
-
-                    <div className="form-group">
-                      <label className="form-label">Status</label>
-                      <select
-                        className="form-select"
-                        value={actionForm.status}
-                        onChange={(e) => setActionForm({ ...actionForm, status: e.target.value })}
-                      >
-                        <option value="Pending">Pending</option>
-                        <option value="In Progress">In Progress</option>
-                        <option value="Completed">Completed</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="form-group">
-                    <label className="form-label">Planned Kitchen Details / Instructions</label>
-                    <textarea
-                      className="form-input"
-                      rows={2}
-                      placeholder="e.g. Cap initial batch at 80 portions. Prepare supplemental 15-portion batch only if sold out by 1:15 PM."
-                      value={actionForm.plannedActionDetails}
-                      onChange={(e) => setActionForm({ ...actionForm, plannedActionDetails: e.target.value })}
-                    />
-                  </div>
-
-                  {actionForm.status === 'Completed' && (
-                    <div className="form-group">
-                      <label className="form-label">Resolution / Outcome Notes</label>
-                      <textarea
-                        className="form-input"
-                        rows={2}
-                        placeholder="e.g. Batch size reduced successfully; zero discarded portions recorded over 5 days."
-                        value={actionForm.resolutionNotes}
-                        onChange={(e) => setActionForm({ ...actionForm, resolutionNotes: e.target.value })}
-                      />
-                    </div>
-                  )}
-
-                  <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '1.25rem' }}>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => setShowActionModal(false)}
-                    >
-                      Cancel
-                    </button>
-                    <button type="submit" className="btn btn-primary">
-                      {editingActionId ? 'Save Changes' : 'Create Reduction Action'}
-                    </button>
-                  </div>
-                </form>
-              </div>
+                <button type="submit" className="adm-btn adm-btn-primary" style={{ width: '100%' }}>
+                  Provision Account
+                </button>
+              </form>
             </div>
-          )}
-        </div>
-      )}
 
-      {/* TAB 3: User & Staff Management (Admin Only) */}
-      {activeTab === 'users' && user?.role === 'admin' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(280px, 420px) 1fr', gap: '2rem' }}>
-          {/* Create Staff / Admin Form */}
-          <div className="card">
-            <h2 style={{ fontSize: '1.25rem', marginBottom: '1rem', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-              <ShieldCheck size={20} color="var(--color-primary)" />
-              <span>Provision User Account</span>
-            </h2>
-
-            {userMsg && (
-              <div className="alert alert-info">
-                <span>{userMsg}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleCreateUser}>
-              <div className="form-group">
-                <label className="form-label">Full Name</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  placeholder="e.g. Master Chef"
-                  value={newUserName}
-                  onChange={(e) => setNewUserName(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Email Address</label>
-                <input
-                  type="email"
-                  className="form-input"
-                  placeholder="e.g. chef@campus.edu"
-                  value={newUserEmail}
-                  onChange={(e) => setNewUserEmail(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Password</label>
-                <input
-                  type="password"
-                  className="form-input"
-                  placeholder="Temporary password (min 6 chars)"
-                  value={newUserPassword}
-                  onChange={(e) => setNewUserPassword(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Assigned Role</label>
+            {/* Users Directory */}
+            <div className="adm-card">
+              <div className="adm-section-head">
+                <h2 className="adm-section-title">User Directory ({users.length})</h2>
                 <select
-                  className="form-select"
-                  value={newUserRole}
-                  onChange={(e) => setNewUserRole(e.target.value)}
+                  className="adm-select"
+                  style={{ width: 'auto', minWidth: '140px' }}
+                  value={userRoleFilter}
+                  onChange={(e) => setUserRoleFilter(e.target.value)}
                 >
-                  <option value="staff">Canteen Staff</option>
-                  <option value="admin">Administrator</option>
+                  <option value="">All Roles</option>
+                  <option value="admin">Admin</option>
+                  <option value="staff">Staff</option>
                   <option value="faculty">Faculty</option>
                   <option value="student">Student</option>
                 </select>
               </div>
 
-              <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
-                Provision Account
-              </button>
-            </form>
-          </div>
-
-          {/* Users Directory */}
-          <div className="card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <h2 style={{ fontSize: '1.25rem' }}>User Directory ({users.length})</h2>
-              <select
-                className="form-select"
-                style={{ width: 'auto' }}
-                value={userRoleFilter}
-                onChange={(e) => setUserRoleFilter(e.target.value)}
-              >
-                <option value="">All Roles</option>
-                <option value="admin">Admin</option>
-                <option value="staff">Staff</option>
-                <option value="faculty">Faculty</option>
-                <option value="student">Student</option>
-              </select>
-            </div>
-
-            <div className="table-responsive">
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Name</th>
-                    <th>Email</th>
-                    <th>Role</th>
-                    <th>Status</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map((u) => (
-                    <tr key={u._id}>
-                      <td style={{ fontWeight: 600 }}>{u.name}</td>
-                      <td>{u.email}</td>
-                      <td>
-                        <span className={`badge badge-${u.role}`}>{u.role}</span>
-                      </td>
-                      <td>
-                        <span className={`badge ${u.accountStatus === 'active' ? 'badge-student' : 'badge-staff'}`}>
-                          {u.accountStatus}
-                        </span>
-                      </td>
-                      <td>
-                        {u._id !== user?.id && (
-                          <button
-                            className="btn btn-secondary btn-sm"
-                            style={{ fontSize: '0.75rem', padding: '0.2rem 0.5rem' }}
-                            onClick={() => handleToggleStatus(u)}
-                          >
-                            {u.accountStatus === 'active' ? 'Suspend' : 'Activate'}
-                          </button>
-                        )}
-                      </td>
+              <div className="adm-table-wrap">
+                <table className="adm-table">
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th>Email</th>
+                      <th>Role</th>
+                      <th>Status</th>
+                      <th>Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {users.map((u) => (
+                      <tr key={u._id}>
+                        <td style={{ fontWeight: 700 }}>{u.name}</td>
+                        <td style={{ color: 'var(--adm-text-secondary)' }}>{u.email}</td>
+                        <td>
+                          <span className={`adm-badge adm-badge--role-${u.role}`}>
+                            {u.role}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`adm-badge ${
+                              u.accountStatus === 'active' ? 'adm-badge--success' : 'adm-badge--warning'
+                            }`}
+                          >
+                            {u.accountStatus}
+                          </span>
+                        </td>
+                        <td>
+                          {u._id !== user?.id && (
+                            <button
+                              type="button"
+                              className="adm-btn adm-btn-secondary adm-btn-xs"
+                              onClick={() => handleToggleStatus(u)}
+                            >
+                              {u.accountStatus === 'active' ? 'Suspend' : 'Activate'}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };
