@@ -71,6 +71,12 @@ const AdminDashboard = () => {
   // Configurable Waste/Leftover Threshold (Default: 20%)
   const [wasteThreshold, setWasteThreshold] = useState(20);
 
+  // Analytics Date Range & Meal Period Filters
+  const [filterPreset, setFilterPreset] = useState('all'); // 'all' | '7d' | '14d' | '30d' | 'custom'
+  const [startDateFilter, setStartDateFilter] = useState('');
+  const [endDateFilter, setEndDateFilter] = useState('');
+  const [servingPeriodFilter, setServingPeriodFilter] = useState('All'); // 'All' | 'Breakfast' | 'Lunch' | 'Snacks'
+
   // Menu-Wise Food Quantity Table Sorting State (Default: Highest Discarded Descending)
   const [menuSortField, setMenuSortField] = useState('discarded');
   const [menuSortOrder, setMenuSortOrder] = useState('desc');
@@ -110,14 +116,51 @@ const AdminDashboard = () => {
   const [actionMsg, setActionMsg] = useState('');
   const [actionError, setActionError] = useState('');
 
+  const formatDateDDMMYYYY = (dateStr) => {
+    if (!dateStr || typeof dateStr !== 'string') return '—';
+    const match = dateStr.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return match ? `${match[3]}/${match[2]}/${match[1]}` : dateStr;
+  };
+
+  const applyDatePreset = (preset) => {
+    setFilterPreset(preset);
+    if (preset === 'all') {
+      setStartDateFilter('');
+      setEndDateFilter('');
+      return;
+    }
+    const daysMap = { '7d': 7, '14d': 14, '30d': 30 };
+    const span = daysMap[preset];
+    if (!span) return;
+    const end = new Date();
+    const start = new Date(end);
+    start.setUTCDate(start.getUTCDate() - (span - 1));
+    setStartDateFilter(start.toISOString().split('T')[0]);
+    setEndDateFilter(end.toISOString().split('T')[0]);
+  };
+
+  const resetAnalyticsFilters = () => {
+    setFilterPreset('all');
+    setStartDateFilter('');
+    setEndDateFilter('');
+    setServingPeriodFilter('All');
+  };
+
   // Fetch Analytics
   const loadAnalytics = async () => {
     try {
       setAnalyticsLoading(true);
+      const commonParams = {};
+      if (startDateFilter) commonParams.startDate = startDateFilter;
+      if (endDateFilter) commonParams.endDate = endDateFilter;
+      if (servingPeriodFilter && servingPeriodFilter !== 'All') {
+        commonParams.servingPeriod = servingPeriodFilter;
+      }
+
       const [ovRes, iwRes, trRes] = await Promise.all([
-        analyticsService.getOverview(),
-        analyticsService.getItemWise(),
-        analyticsService.getTrends({ interval: trendInterval })
+        analyticsService.getOverview(commonParams),
+        analyticsService.getItemWise({ ...commonParams, threshold: wasteThreshold }),
+        analyticsService.getTrends({ ...commonParams, interval: trendInterval })
       ]);
 
       if (ovRes.success) setOverview(ovRes);
@@ -170,8 +213,11 @@ const AdminDashboard = () => {
 
   useEffect(() => {
     loadAnalytics();
+  }, [trendInterval, startDateFilter, endDateFilter, servingPeriodFilter, wasteThreshold]);
+
+  useEffect(() => {
     loadUsers();
-  }, [trendInterval, userRoleFilter]);
+  }, [userRoleFilter]);
 
   useEffect(() => {
     if (activeTab === 'accountability') {
@@ -445,55 +491,70 @@ const AdminDashboard = () => {
   };
 
   // Processed Menu Items for Menu-Wise Food Quantity Table
-  // Requirements:
-  // 1. Separate data for each individual menu item (Veg Biryani, Misal Pav, Poha, etc.)
-  // 2. Quantity Discarded = Quantity Prepared − Quantity Sold
-  // 3. Food Waste Percentage = (Quantity Discarded / Quantity Prepared) × 100 (safe zero-division)
+  // Uses actual discarded quantities entered by staff (never Prepared - Sold)
+  // Food Waste Percentage = (Actual Discarded / Quantity Prepared) * 100 (safe zero-division)
   const processedMenuItems = useMemo(() => {
     return itemWise.map((item) => {
       const prepared = Number(item.totalPrepared) || 0;
       const sold = Number(item.totalSold) || 0;
-      // Requirement 3: Quantity Discarded = Quantity Prepared − Quantity Sold
-      const discarded = Math.max(0, prepared - sold);
-      // Requirement 4: Food Waste Percentage = (Quantity Discarded / Quantity Prepared) × 100
-      const wastePercentage = prepared > 0 ? (discarded / prepared) * 100 : 0;
+      const discarded = Number(item.totalDiscarded) || 0;
+      const wastePercentage = prepared > 0 ? (discarded / prepared) * 100 : null;
+      const price = typeof item.foodItem?.price === 'number' ? item.foodItem.price : 0;
+      const estimatedDiscardedCost =
+        item.estimatedDiscardedWasteCost !== undefined
+          ? Number(item.estimatedDiscardedWasteCost) || 0
+          : Math.round(discarded * price * 100) / 100;
 
       return {
         id: item.foodItem?.id || item.foodItem?._id || item.foodItem?.name || Math.random().toString(),
         name: item.foodItem?.name || 'Unnamed Item',
         category: item.foodItem?.category || 'General',
+        servingPeriod: item.foodItem?.servingPeriod || item.foodItem?.category || 'Lunch',
+        price,
+        daysRecorded: Number(item.daysRecorded) || 0,
+        highWasteDaysCount: Number(item.highWasteDaysCount) || 0,
+        avgPrepared: Number(item.avgPrepared) || 0,
+        avgSold: Number(item.avgSold) || 0,
+        suggestedPrepQuantity: item.suggestedPrepQuantity ?? null,
+        suggestionReason: item.suggestionReason || '',
+        isRepeatedHighWaste: Boolean(item.isRepeatedHighWaste),
         quantityPrepared: prepared,
         quantitySold: sold,
         quantityDiscarded: discarded,
-        foodWastePercentage: wastePercentage
+        foodWastePercentage: wastePercentage,
+        estimatedDiscardedCost,
+        hasValidPrice: price > 0
       };
     });
   }, [itemWise]);
 
-  // Requirement 5: Bottom Total row sums prepared, sold, and discarded across all menu items
-  // Overall waste percentage = (Total Discarded / Total Prepared) * 100
+  // Bottom Total row sums prepared, sold, and actual discarded across filtered menu items
   const totals = useMemo(() => {
     const prepared = processedMenuItems.reduce((sum, i) => sum + i.quantityPrepared, 0);
     const sold = processedMenuItems.reduce((sum, i) => sum + i.quantitySold, 0);
     const discarded = processedMenuItems.reduce((sum, i) => sum + i.quantityDiscarded, 0);
-    const overallWaste = prepared > 0 ? (discarded / prepared) * 100 : 0;
+    const estimatedDiscardedCost = Math.round(
+      processedMenuItems.reduce((sum, i) => sum + (i.estimatedDiscardedCost || 0), 0) * 100
+    ) / 100;
+    const overallWaste = prepared > 0 ? (discarded / prepared) * 100 : null;
 
     return {
       quantityPrepared: prepared,
       quantitySold: sold,
       quantityDiscarded: discarded,
+      estimatedDiscardedCost,
       foodWastePercentage: overallWaste
     };
   }, [processedMenuItems]);
 
-  // Requirement 6: Identify which individual menu items have the highest discarded quantity and waste percentage
+  // Identify which individual menu items have the highest discarded quantity and waste percentage
   const maxDiscardedQty = useMemo(() => {
     if (processedMenuItems.length === 0) return 0;
     return Math.max(...processedMenuItems.map((i) => i.quantityDiscarded), 0);
   }, [processedMenuItems]);
 
   const maxWastePercentage = useMemo(() => {
-    const preparedItems = processedMenuItems.filter((i) => i.quantityPrepared > 0);
+    const preparedItems = processedMenuItems.filter((i) => i.quantityPrepared > 0 && i.foodWastePercentage !== null);
     if (preparedItems.length === 0) return 0;
     return Math.max(...preparedItems.map((i) => i.foodWastePercentage), 0);
   }, [processedMenuItems]);
@@ -506,9 +567,23 @@ const AdminDashboard = () => {
   const topWastePercentageItem = useMemo(() => {
     if (maxWastePercentage <= 0) return null;
     return processedMenuItems.find(
-      (i) => i.quantityPrepared > 0 && Math.abs(i.foodWastePercentage - maxWastePercentage) < 0.001
+      (i) => i.quantityPrepared > 0 && i.foodWastePercentage !== null && Math.abs(i.foodWastePercentage - maxWastePercentage) < 0.001
     );
   }, [processedMenuItems, maxWastePercentage]);
+
+  // Smart Waste Alerts: items meeting/exceeding configured threshold + repeated high-waste indicator
+  const highWasteAlertItems = useMemo(() => {
+    return processedMenuItems
+      .filter((i) => i.quantityPrepared > 0 && i.foodWastePercentage !== null && i.foodWastePercentage >= wasteThreshold)
+      .sort((a, b) => (b.isRepeatedHighWaste ? 1 : 0) - (a.isRepeatedHighWaste ? 1 : 0) || b.foodWastePercentage - a.foodWastePercentage);
+  }, [processedMenuItems, wasteThreshold]);
+
+  // Simple rule-based preparation suggestions from historical prepared & sold averages
+  const preparationSuggestions = useMemo(() => {
+    return processedMenuItems
+      .filter((i) => i.daysRecorded > 0 && i.quantityPrepared > 0 && i.suggestedPrepQuantity !== null)
+      .sort((a, b) => (b.foodWastePercentage || 0) - (a.foodWastePercentage || 0));
+  }, [processedMenuItems]);
 
   // Sorted menu items based on selected sort field and order
   const sortedMenuItems = useMemo(() => {
@@ -533,8 +608,8 @@ const AdminDashboard = () => {
         valA = a.quantityDiscarded;
         valB = b.quantityDiscarded;
       } else if (menuSortField === 'wastePercentage') {
-        valA = a.foodWastePercentage;
-        valB = b.foodWastePercentage;
+        valA = a.foodWastePercentage ?? -1;
+        valB = b.foodWastePercentage ?? -1;
       }
 
       if (valA === valB) {
@@ -545,33 +620,49 @@ const AdminDashboard = () => {
     return list;
   }, [processedMenuItems, menuSortField, menuSortOrder]);
 
-  // Export Analytics CSV
+  // Export Analytics CSV (respects active date range, meal period, and sort order)
   const handleExportCSV = () => {
-    if (processedMenuItems.length === 0) {
-      alert('No data available to export.');
+    if (sortedMenuItems.length === 0) {
+      alert('No data available to export for the selected filters.');
       return;
     }
 
-    const headers = ['Menu Item,Quantity Prepared,Quantity Sold,Quantity Discarded,Food Waste Percentage'];
-    const rows = processedMenuItems.map((i) => {
-      return `"${i.name}",${i.quantityPrepared},${i.quantitySold},${i.quantityDiscarded},${i.foodWastePercentage.toFixed(1)}%`;
+    const activeDateLabel = startDateFilter || endDateFilter
+      ? `${startDateFilter ? formatDateDDMMYYYY(startDateFilter) : 'Start'} - ${endDateFilter ? formatDateDDMMYYYY(endDateFilter) : 'Present'}`
+      : 'All Dates';
+    const escapeCsv = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+    const headers = [
+      'Menu Item,Meal Period Filter,Date Range,Quantity Prepared,Quantity Sold,Actual Discarded,Food Waste Percentage,Suggested Next Prep,Estimated Discarded Value (INR)'
+    ];
+    const rows = sortedMenuItems.map((i) => {
+      const pctStr = i.quantityPrepared > 0 && i.foodWastePercentage !== null ? `${i.foodWastePercentage.toFixed(1)}%` : 'N/A';
+      const prepSuggestion = i.suggestedPrepQuantity !== null ? i.suggestedPrepQuantity : 'N/A';
+      const estCost = i.hasValidPrice ? i.estimatedDiscardedCost.toFixed(2) : 'N/A';
+      return `${escapeCsv(i.name)},${escapeCsv(servingPeriodFilter)},${escapeCsv(activeDateLabel)},${i.quantityPrepared},${i.quantitySold},${i.quantityDiscarded},${pctStr},${prepSuggestion},${estCost}`;
     });
-    rows.push(`"Total",${totals.quantityPrepared},${totals.quantitySold},${totals.quantityDiscarded},${totals.foodWastePercentage.toFixed(1)}%`);
+    const totalPctStr = totals.quantityPrepared > 0 && totals.foodWastePercentage !== null ? `${totals.foodWastePercentage.toFixed(1)}%` : 'N/A';
+    rows.push(
+      `"Total",${escapeCsv(servingPeriodFilter)},${escapeCsv(activeDateLabel)},${totals.quantityPrepared},${totals.quantitySold},${totals.quantityDiscarded},${totalPctStr},"-",${totals.estimatedDiscardedCost.toFixed(2)}`
+    );
 
     const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].join('\n');
     const encodedUri = encodeURI(csvContent);
+    const periodSlug = servingPeriodFilter.toLowerCase();
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `canteen_menu_wise_food_quantity_report_${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', `canteen_waste_report_${periodSlug}_${new Date().toISOString().split('T')[0]}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
   };
 
   const hasDiscardedRecorded = (overview?.summary?.totalDiscarded || 0) > 0;
+  const totalPreparedOverview = overview?.summary?.totalPrepared || 0;
   const discardedRate = parseFloat(overview?.summary?.actualDiscardedWasteRate ?? overview?.summary?.wastePercentage ?? 0);
   const leftoverRate = parseFloat(overview?.summary?.leftoverRate ?? overview?.summary?.leftoverPercentage ?? 0);
-  const isHighWaste = discardedRate >= wasteThreshold;
+  const isHighWaste = totalPreparedOverview > 0 && discardedRate >= wasteThreshold;
+  const hasActiveFilters = Boolean(startDateFilter || endDateFilter || servingPeriodFilter !== 'All');
 
   return (
     <div className="page-container">
@@ -652,6 +743,100 @@ const AdminDashboard = () => {
       {/* TAB 1: Food Waste Analytics */}
       {activeTab === 'analytics' && (
         <div>
+          {/* Analytics Filters Bar (Date Range & Meal Period) */}
+          <div className="card" style={{ marginBottom: '1.25rem', padding: '1.15rem 1.35rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '0.85rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, fontSize: '0.98rem' }}>
+                <Calendar size={17} color="var(--color-primary)" />
+                <span>Analytics Filters</span>
+                {analyticsLoading && (
+                  <span style={{ fontSize: '0.78rem', fontWeight: 500, color: 'var(--text-muted)' }}>Updating...</span>
+                )}
+              </div>
+
+              <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap', alignItems: 'center' }}>
+                {[
+                  { key: 'all', label: 'All Dates' },
+                  { key: '7d', label: 'Last 7 Days' },
+                  { key: '14d', label: 'Last 14 Days' },
+                  { key: '30d', label: 'Last 30 Days' }
+                ].map((p) => (
+                  <button
+                    key={p.key}
+                    type="button"
+                    className={`btn btn-sm ${filterPreset === p.key ? 'btn-primary' : 'btn-secondary'}`}
+                    style={{ fontSize: '0.78rem', padding: '0.28rem 0.65rem' }}
+                    onClick={() => applyDatePreset(p.key)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ fontSize: '0.76rem', padding: '0.28rem 0.6rem' }}
+                    onClick={resetAnalyticsFilters}
+                  >
+                    <X size={13} style={{ marginRight: '3px' }} />
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.85rem', alignItems: 'end' }}>
+              <div>
+                <label className="form-label" htmlFor="analytics-start-date" style={{ fontSize: '0.78rem', marginBottom: '0.3rem' }}>
+                  From Date {startDateFilter ? `(${formatDateDDMMYYYY(startDateFilter)})` : ''}
+                </label>
+                <input
+                  id="analytics-start-date"
+                  type="date"
+                  className="form-input"
+                  value={startDateFilter}
+                  onChange={(e) => {
+                    setFilterPreset('custom');
+                    setStartDateFilter(e.target.value);
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="analytics-end-date" style={{ fontSize: '0.78rem', marginBottom: '0.3rem' }}>
+                  To Date {endDateFilter ? `(${formatDateDDMMYYYY(endDateFilter)})` : ''}
+                </label>
+                <input
+                  id="analytics-end-date"
+                  type="date"
+                  className="form-input"
+                  value={endDateFilter}
+                  onChange={(e) => {
+                    setFilterPreset('custom');
+                    setEndDateFilter(e.target.value);
+                  }}
+                />
+              </div>
+
+              <div>
+                <label className="form-label" htmlFor="analytics-meal-period" style={{ fontSize: '0.78rem', marginBottom: '0.3rem' }}>
+                  Meal Period
+                </label>
+                <select
+                  id="analytics-meal-period"
+                  className="form-select"
+                  value={servingPeriodFilter}
+                  onChange={(e) => setServingPeriodFilter(e.target.value)}
+                >
+                  <option value="All">All Meal Periods</option>
+                  <option value="Breakfast">Breakfast</option>
+                  <option value="Lunch">Lunch</option>
+                  <option value="Snacks">Snacks</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
           {/* Configurable Actual Discarded Waste Threshold Control */}
           <div className="card" style={{ marginBottom: '1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '1rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
@@ -791,7 +976,7 @@ const AdminDashboard = () => {
               </div>
             </div>
 
-            {/* 4. Food Waste Percentage (Discarded / Prepared * 100) */}
+            {/* 4. Food Waste Percentage (Actual Discarded / Prepared * 100) */}
             <div className="stat-card" style={{ border: isHighWaste ? '1px solid rgba(239, 68, 68, 0.4)' : undefined }}>
               <div
                 className="stat-icon"
@@ -804,12 +989,162 @@ const AdminDashboard = () => {
               </div>
               <div>
                 <div className="stat-value" style={{ color: isHighWaste ? 'var(--color-accent-rose)' : 'var(--color-primary)' }}>
-                  {discardedRate}%
+                  {totalPreparedOverview > 0
+                    ? `${discardedRate}%`
+                    : (overview?.summary?.totalRecords || 0) > 0
+                    ? 'N/A'
+                    : '0%'}
                 </div>
                 <div className="stat-label">
-                  Food Waste % <span style={{ fontSize: '0.75rem', color: 'var(--text-dim)', fontWeight: 400 }}>({overview?.summary ? Math.max(0, (overview.summary.totalPrepared || 0) - (overview.summary.totalSold || 0)) : 0} unsold)</span>
+                  Food Waste %{' '}
+                  <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)', fontWeight: 400 }}>
+                    (Actual Discarded ÷ Prepared)
+                  </span>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Smart Waste Alerts & Previous Period Comparison */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1.25rem', marginBottom: '1.5rem' }}>
+            {/* Smart Waste Alerts */}
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
+                <h3 style={{ fontSize: '1.05rem', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <AlertTriangle size={18} color={highWasteAlertItems.length > 0 ? 'var(--color-accent-rose)' : 'var(--color-primary)'} />
+                  <span>Smart Waste Alerts (≥ {wasteThreshold}%)</span>
+                </h3>
+                <span className="badge" style={{ background: highWasteAlertItems.length > 0 ? 'rgba(239, 68, 68, 0.18)' : 'rgba(16, 185, 129, 0.15)', color: highWasteAlertItems.length > 0 ? 'var(--color-accent-rose)' : 'var(--color-primary)' }}>
+                  {highWasteAlertItems.length} {highWasteAlertItems.length === 1 ? 'Alert' : 'Alerts'}
+                </span>
+              </div>
+
+              {highWasteAlertItems.length === 0 ? (
+                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '0.65rem 0' }}>
+                  No menu items exceed the {wasteThreshold}% discarded waste threshold for the selected filters.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                  {highWasteAlertItems.slice(0, 5).map((item) => (
+                    <div
+                      key={item.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        padding: '0.6rem 0.75rem',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'rgba(239, 68, 68, 0.08)',
+                        border: '1px solid rgba(239, 68, 68, 0.22)'
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+                          <span>{item.name}</span>
+                          {item.isRepeatedHighWaste && (
+                            <span className="badge" style={{ background: 'rgba(245, 158, 11, 0.2)', color: 'var(--color-accent-amber)', fontSize: '0.68rem', padding: '0.1rem 0.4rem' }}>
+                              Repeated ({item.highWasteDaysCount} sessions)
+                            </span>
+                          )}
+                        </div>
+                        <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                          {item.quantityDiscarded} discarded of {item.quantityPrepared} prepared
+                        </div>
+                      </div>
+                      <span style={{ fontWeight: 800, color: 'var(--color-accent-rose)', fontSize: '0.92rem', whiteSpace: 'nowrap' }}>
+                        {item.foodWastePercentage.toFixed(1)}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Previous Equivalent Period Comparison */}
+            <div className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
+                <h3 style={{ fontSize: '1.05rem', margin: 0, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  {overview?.previousPeriodComparison?.direction === 'decreased' ? (
+                    <TrendingDown size={18} color="var(--color-primary)" />
+                  ) : overview?.previousPeriodComparison?.direction === 'increased' ? (
+                    <TrendingUp size={18} color="var(--color-accent-rose)" />
+                  ) : (
+                    <BarChart3 size={18} color="var(--text-muted)" />
+                  )}
+                  <span>Previous Period Comparison</span>
+                </h3>
+                {overview?.previousPeriodComparison?.comparisonLabel && (
+                  <span style={{ fontSize: '0.74rem', color: 'var(--text-dim)' }}>
+                    {overview.previousPeriodComparison.comparisonLabel}
+                  </span>
+                )}
+              </div>
+
+              {overview?.previousPeriodComparison?.hasPreviousData ? (() => {
+                const cmp = overview.previousPeriodComparison;
+                const isBetter = cmp.direction === 'decreased';
+                const isWorse = cmp.direction === 'increased';
+                const absDelta = Math.abs(cmp.rateDelta || 0).toFixed(2);
+                return (
+                  <div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+                      <div style={{ background: 'var(--bg-elevated)', padding: '0.65rem 0.8rem', borderRadius: 'var(--radius-sm)' }}>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                          Previous ({formatDateDDMMYYYY(cmp.previousPeriod.startDate)} – {formatDateDDMMYYYY(cmp.previousPeriod.endDate)})
+                        </div>
+                        <div style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '0.2rem' }}>
+                          {cmp.previousPeriod.wastePercentage}%
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-dim)' }}>
+                          {cmp.previousPeriod.totalDiscarded}/{cmp.previousPeriod.totalPrepared} portions
+                        </div>
+                      </div>
+
+                      <div style={{ background: 'var(--bg-elevated)', padding: '0.65rem 0.8rem', borderRadius: 'var(--radius-sm)' }}>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
+                          Current ({formatDateDDMMYYYY(cmp.currentPeriod.startDate)} – {formatDateDDMMYYYY(cmp.currentPeriod.endDate)})
+                        </div>
+                        <div style={{ fontSize: '1.25rem', fontWeight: 700, marginTop: '0.2rem', color: isBetter ? 'var(--color-primary)' : isWorse ? 'var(--color-accent-rose)' : 'var(--text-main)' }}>
+                          {cmp.currentPeriod.wastePercentage}%
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-dim)' }}>
+                          {cmp.currentPeriod.totalDiscarded}/{cmp.currentPeriod.totalPrepared} portions
+                        </div>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        fontSize: '0.84rem',
+                        fontWeight: 600,
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.4rem',
+                        color: isBetter ? 'var(--color-primary)' : isWorse ? 'var(--color-accent-rose)' : 'var(--text-muted)'
+                      }}
+                    >
+                      {isBetter ? (
+                        <>
+                          <ArrowDownRight size={16} />
+                          <span>Waste decreased by {absDelta} percentage points compared to the previous period.</span>
+                        </>
+                      ) : isWorse ? (
+                        <>
+                          <ArrowUpRight size={16} />
+                          <span>Waste increased by {absDelta} percentage points compared to the previous period.</span>
+                        </>
+                      ) : (
+                        <span>Waste percentage remained unchanged compared to the previous period.</span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })() : (
+                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', padding: '0.65rem 0', lineHeight: 1.5 }}>
+                  Insufficient baseline data in the previous equivalent period to compare waste percentages.
+                </div>
+              )}
             </div>
           </div>
 
@@ -817,7 +1152,7 @@ const AdminDashboard = () => {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.25rem', marginBottom: '1rem' }}>
             {/* Estimated Value of Discarded Food */}
             <div className="card" style={{ background: 'linear-gradient(135deg, rgba(239, 68, 68, 0.1), rgba(19, 29, 51, 0.8))' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Estimated Value of Discarded Food</div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Estimated Discarded Food Value (Estimate)</div>
               <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-accent-rose)' }}>
                 {overview?.summary?.hasValidMenuPriceData ? (
                   `₹${(overview?.summary?.estimatedDiscardedWasteCost || 0).toLocaleString()}`
@@ -827,30 +1162,30 @@ const AdminDashboard = () => {
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.5rem' }}>
                 {overview?.summary?.hasValidMenuPriceData
-                  ? 'Estimated financial loss from recorded discarded portions (Discarded × Menu Price).'
+                  ? 'Estimated loss calculated from Actual Discarded Quantity × Menu Price (unsold retained items excluded).'
                   : 'Menu price data is unavailable for discarded food items.'}
               </div>
             </div>
 
             {/* Estimated Sales Revenue */}
             <div className="card" style={{ background: 'linear-gradient(135deg, rgba(16, 185, 129, 0.1), rgba(19, 29, 51, 0.8))' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Estimated Canteen Sales Revenue</div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Estimated Canteen Sales Revenue (Estimate)</div>
               <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-primary)' }}>
                 ₹{overview?.summary?.totalRevenue?.toLocaleString() || 0}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.5rem' }}>
-                Estimated revenue from consumed meal portions (Sold Portions × Menu Price).
+                Estimated sales revenue from sold portions (Sold Portions × Menu Price).
               </div>
             </div>
 
-            {/* Estimated Leftover Value */}
+            {/* Estimated Unsold / Leftover Value */}
             <div className="card" style={{ background: 'linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(19, 29, 51, 0.8))' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Estimated Surplus Leftover Value</div>
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '0.25rem' }}>Estimated Unsold Leftover Value (Estimate)</div>
               <div style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--color-accent-amber)' }}>
                 ₹{overview?.summary?.estimatedLeftoverCost?.toLocaleString() || 0}
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-dim)', marginTop: '0.5rem' }}>
-                Potential recoverable meal value from surplus leftovers before disposition.
+                Estimated value of unsold surplus portions — tracked separately and not assumed discarded.
               </div>
             </div>
           </div>
@@ -872,9 +1207,57 @@ const AdminDashboard = () => {
           >
             <Info size={16} color="#60a5fa" style={{ flexShrink: 0 }} />
             <div>
-              <strong>Recorded Values vs. Price Estimates:</strong> Prepared, sold, and discarded numbers are exact physical portions recorded by kitchen staff. Rupee amounts (₹) are estimated based on current menu catalog prices.
+              <strong>Actual Recorded Counts vs. Price Estimates:</strong> Prepared, sold, and discarded counts reflect exact staff entries. Financial figures (₹) are estimates calculated from current catalog prices, and unsold portions are not automatically treated as discarded.
             </div>
           </div>
+
+          {/* Simple Rule-Based Preparation Suggestions */}
+          {preparationSuggestions.length > 0 && (
+            <div className="card" style={{ marginBottom: '2rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+                <div>
+                  <h3 style={{ fontSize: '1.1rem', margin: 0, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <Lightbulb size={18} color="var(--color-primary)" />
+                    <span>Rule-Based Preparation Suggestions</span>
+                  </h3>
+                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    Transparent rule using historical Prepared &amp; Sold averages per session (Avg Sold + 5% buffer). Not AI-generated.
+                  </p>
+                </div>
+              </div>
+
+              <div className="table-responsive">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Menu Item</th>
+                      <th>Sessions</th>
+                      <th>Avg Prepared</th>
+                      <th>Avg Sold</th>
+                      <th>Suggested Next Prep</th>
+                      <th>Rule Basis</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {preparationSuggestions.slice(0, 6).map((item) => (
+                      <tr key={item.id}>
+                        <td style={{ fontWeight: 600 }}>{item.name}</td>
+                        <td>{item.daysRecorded}</td>
+                        <td>{item.avgPrepared}</td>
+                        <td style={{ color: 'var(--color-primary)', fontWeight: 600 }}>{item.avgSold}</td>
+                        <td>
+                          <span className="badge badge-student" style={{ fontWeight: 700 }}>
+                            {item.suggestedPrepQuantity} portions
+                          </span>
+                        </td>
+                        <td style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>{item.suggestionReason}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           {/* Charts: Timeline & Leftovers Comparison */}
           <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '2rem', marginBottom: '2rem' }}>
@@ -930,7 +1313,7 @@ const AdminDashboard = () => {
               <div>
                 <h3 style={{ fontSize: '1.15rem', margin: 0, fontWeight: 700 }}>Menu-Wise Food Quantity & Waste Breakdown</h3>
                 <p style={{ margin: '0.35rem 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                  Individual menu item quantities: Prepared, Sold, Discarded (Prepared − Sold), and Food Waste %.
+                  Individual menu item quantities: Prepared, Sold, Actual Discarded, Food Waste % (Discarded ÷ Prepared × 100), and Estimated Discarded Loss.
                 </p>
               </div>
 
@@ -1159,6 +1542,7 @@ const AdminDashboard = () => {
                         >
                           Food Waste Percentage {menuSortField === 'wastePercentage' ? (menuSortOrder === 'desc' ? '▼' : '▲') : ''}
                         </th>
+                        <th>Est. Discarded Value</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1167,8 +1551,12 @@ const AdminDashboard = () => {
                         const isTopWastePct =
                           maxWastePercentage > 0 &&
                           item.quantityPrepared > 0 &&
+                          item.foodWastePercentage !== null &&
                           Math.abs(item.foodWastePercentage - maxWastePercentage) < 0.001;
-                        const isHighWaste = item.foodWastePercentage >= wasteThreshold;
+                        const isHighWaste =
+                          item.quantityPrepared > 0 &&
+                          item.foodWastePercentage !== null &&
+                          item.foodWastePercentage >= wasteThreshold;
 
                         return (
                           <tr
@@ -1223,24 +1611,31 @@ const AdminDashboard = () => {
                               {item.quantityDiscarded}
                             </td>
                             <td>
-                              <span
-                                className="badge"
-                                style={{
-                                  background: isHighWaste
-                                    ? 'rgba(239, 68, 68, 0.15)'
-                                    : item.foodWastePercentage > 0
-                                    ? 'rgba(245, 158, 11, 0.15)'
-                                    : 'rgba(16, 185, 129, 0.15)',
-                                  color: isHighWaste
-                                    ? 'var(--color-accent-rose)'
-                                    : item.foodWastePercentage > 0
-                                    ? 'var(--color-accent-amber)'
-                                    : 'var(--color-accent-emerald)',
-                                  fontWeight: 700
-                                }}
-                              >
-                                {item.foodWastePercentage.toFixed(1)}%
-                              </span>
+                              {item.quantityPrepared > 0 && item.foodWastePercentage !== null ? (
+                                <span
+                                  className="badge"
+                                  style={{
+                                    background: isHighWaste
+                                      ? 'rgba(239, 68, 68, 0.15)'
+                                      : item.foodWastePercentage > 0
+                                      ? 'rgba(245, 158, 11, 0.15)'
+                                      : 'rgba(16, 185, 129, 0.15)',
+                                    color: isHighWaste
+                                      ? 'var(--color-accent-rose)'
+                                      : item.foodWastePercentage > 0
+                                      ? 'var(--color-accent-amber)'
+                                      : 'var(--color-accent-emerald)',
+                                    fontWeight: 700
+                                  }}
+                                >
+                                  {item.foodWastePercentage.toFixed(1)}%
+                                </span>
+                              ) : (
+                                <span className="badge badge-demo">N/A</span>
+                              )}
+                            </td>
+                            <td style={{ color: item.estimatedDiscardedCost > 0 ? 'var(--color-accent-rose)' : 'var(--text-dim)', fontWeight: 600 }}>
+                              {item.hasValidPrice ? `₹${item.estimatedDiscardedCost.toLocaleString()}` : 'N/A'}
                             </td>
                           </tr>
                         );
@@ -1271,24 +1666,31 @@ const AdminDashboard = () => {
                           {totals.quantityDiscarded}
                         </td>
                         <td style={{ fontWeight: 700, padding: '0.85rem 1rem' }}>
-                          <span
-                            className="badge"
-                            style={{
-                              background: totals.foodWastePercentage >= wasteThreshold
-                                ? 'rgba(239, 68, 68, 0.15)'
-                                : totals.foodWastePercentage > 0
-                                ? 'rgba(245, 158, 11, 0.15)'
-                                : 'rgba(16, 185, 129, 0.15)',
-                              color: totals.foodWastePercentage >= wasteThreshold
-                                ? 'var(--color-accent-rose)'
-                                : totals.foodWastePercentage > 0
-                                ? 'var(--color-accent-amber)'
-                                : 'var(--color-accent-emerald)',
-                              fontWeight: 700
-                            }}
-                          >
-                            {totals.foodWastePercentage.toFixed(1)}%
-                          </span>
+                          {totals.quantityPrepared > 0 && totals.foodWastePercentage !== null ? (
+                            <span
+                              className="badge"
+                              style={{
+                                background: totals.foodWastePercentage >= wasteThreshold
+                                  ? 'rgba(239, 68, 68, 0.15)'
+                                  : totals.foodWastePercentage > 0
+                                  ? 'rgba(245, 158, 11, 0.15)'
+                                  : 'rgba(16, 185, 129, 0.15)',
+                                color: totals.foodWastePercentage >= wasteThreshold
+                                  ? 'var(--color-accent-rose)'
+                                  : totals.foodWastePercentage > 0
+                                  ? 'var(--color-accent-amber)'
+                                  : 'var(--color-accent-emerald)',
+                                fontWeight: 700
+                              }}
+                            >
+                              {totals.foodWastePercentage.toFixed(1)}%
+                            </span>
+                          ) : (
+                            <span className="badge badge-demo">N/A</span>
+                          )}
+                        </td>
+                        <td style={{ fontWeight: 700, padding: '0.85rem 1rem', color: totals.estimatedDiscardedCost > 0 ? 'var(--color-accent-rose)' : 'inherit' }}>
+                          ₹{totals.estimatedDiscardedCost.toLocaleString()}
                         </td>
                       </tr>
                     </tfoot>
@@ -1608,7 +2010,7 @@ const AdminDashboard = () => {
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>Analysis Window:</span>
-                {[7, 14, 30, 60].map((d) => (
+                {[7, 14, 30].map((d) => (
                   <button
                     key={d}
                     type="button"
